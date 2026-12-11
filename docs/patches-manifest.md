@@ -45,21 +45,77 @@ git merge merge/upstream-YYYY-MM
   * Без него Evo падает на первом запросе (`ONLY_FULL_GROUP_BY`, `STRICT_TRANS_TABLES`).
   * Проверено на Beget (MySQL 8.0) и Laragon.
   * На MySQL 5.7 — не обязателен, но не мешает.
-* **Правка B:** `escape_string(\$s ?? '')` в `escape()` — PHP 8.5-фикс.
+* **Правка B:** `escape_string($s ?? '')` в `escape()` — PHP 8.5-фикс.
 * **CHANGELOG:** 2.2
 
 ### 3. `assets/lib/class.modxRTEbridge.php`
-* **Правка:** `(\(modx->config['manager_language'] ?? 'english')` в `initLang()` * **Строка:** ~807 * **CHANGELOG:** 2.3  ### 4. `manager/includes/preload.functions.inc.php` * **Правка A:** `session_set_cookie_params([...])` + SameSite=Lax * **Правка B:** `session_regenerate_id(true)` * **Правка C:** `csrf_token()` через `getCurrentCsrfToken()` * **Правка D:** `csrf_field()` с `htmlspecialchars()` * **CHANGELOG:** 3.1  ### 5. `manager/includes/header.inc.php` * **Правка A:** CSRF meta-тег `<?= csrfTokenMeta() ?>` * **Правка B:** CSRF JS-блок — **единственный**, объединён 11.10.2026 * **Правка C:** `\)modx_manager_charset ?? 'UTF-8'`
-* **Правка D:** `\(modx_lang_attribute ?? 'en'` * **Правка E:** no-cache мета-теги для админки (11.10.2026) * **Задача D техдолга CSRF — ✅ закрыта** (дублирование JS устранено) * **CHANGELOG:** 2.4, 2.8, 3.4, 19  ### 6. `manager/includes/accesscontrol.inc.php` * **Правка:** CSRF-проверка POST + whitelist `[8, 67, 112, 118]` * **CHANGELOG:** 3.3  ### 7. `install/config.inc.tpl` * **Правка A:** CSRF-функции (`generateCsrfToken`, `getCurrentCsrfToken`, `getRequestCsrfToken`, `validateCsrfToken`, `checkCsrfToken`, `clearCsrfTokens`, `csrfTokenField`, `csrfTokenMeta`) * **Правка B:** `!empty(\)modx->config['debug'])` в `checkCsrfToken()`
+* **Правка:** `($modx->config['manager_language'] ?? 'english')` в `initLang()`
+* **Строка:** ~807
+* **CHANGELOG:** 2.3
+
+### 4. `manager/includes/preload.functions.inc.php`
+* **Правка A:** `session_set_cookie_params([...])` + SameSite=Lax
+* **Правка B:** `session_regenerate_id(true)`
+* **Правка C:** `csrf_token()` через `getCurrentCsrfToken()`
+* **Правка D:** `csrf_field()` с `htmlspecialchars()`
+* **CHANGELOG:** 3.1
+
+### 5. `manager/includes/header.inc.php`
+* **Правка A:** CSRF meta-тег `<?= csrfTokenMeta() ?>`
+* **Правка B:** CSRF JS-блок — **единственный**, объединён 11.10.2026
+* **Правка C:** `$modx_manager_charset ?? 'UTF-8'`
+* **Правка D:** `$modx_lang_attribute ?? 'en'`
+* **Правка E:** no-cache мета-теги для админки (11.10.2026)
+* **Задача D техдолга CSRF — ✅ закрыта** (дублирование JS устранено)
+* **CHANGELOG:** 2.4, 2.8, 3.4, 19
+
+### 6. `manager/includes/accesscontrol.inc.php`
+* **Правка:** CSRF-проверка POST + whitelist `[8, 67, 112, 118]`
+* **CHANGELOG:** 3.3
+
+### 7. `install/config.inc.tpl`
+* **Правка A:** CSRF-функции (`generateCsrfToken`, `getCurrentCsrfToken`, `getRequestCsrfToken`, `validateCsrfToken`, `checkCsrfToken`, `clearCsrfTokens`, `csrfTokenField`, `csrfTokenMeta`)
+* **Правка B:** `!empty($modx->config['debug'])` в `checkCsrfToken()`
 * **Правка C:** Проверка Origin / Referer в `checkCsrfToken()` (Задача B, 15.11.2026)
 * **CHANGELOG:** 3.2, 3.5, 3.7
 
 ### 8. `manager/includes/config.inc.php`
-* **Правка:** `!empty(\(modx->config['debug'])` в `checkCsrfToken()` * **CHANGELOG:** 3.5 * **ВНИМАНИЕ:** это локальный файл, **не коммитится** (в `.gitignore`). Правка хранится в `install/config.inc.tpl` и `docs/`.  ### 9. `manager/actions/mutate_content.dynamic.php` * **Правка A:** `(\)modx->config['use_breadcrumbs'] ?? 0)` — строка 601
-* **Правка B:** `\(which_editor =\)modx->config['which_editor'] ?? 'none'` — 909–910
-* **Правка C:** `(\(modx->config['which_editor'] ?? 'none')` — ~918 * **Правка D:** `\)editor = \(modx->config['which_editor'] ?? 'none'` — ~942 * **Правка E:** `(\)modx->config['group_tvs'] ?? 0)` — 1375
-* **Правка F:** `(\(use_udperms ?? 0)` — 1383 * **CHANGELOG:** 2.5  ### 10. `assets/plugins/codemirror/codemirror.plugin.php` * **Правка A:** `(\)modx->config['manager_theme_mode'] ?? 0)` — 45
-* **Правка B:** `(\(modx->config['which_editor'] ?? 'none')` — 52 * **Внимание:** это пакет CE * **CHANGELOG:** 2.6  ### 11. `assets/plugins/managermanager/mm.inc.php` * **Правка:** `datepicker_offset ?? ''` — 212 * **Внимание:** это пакет CE * **CHANGELOG:** 2.7  ### 12. `assets/plugins/managermanager/widgets/ddresizeimage/phpthumb.class.php` * **Правка:** `\)filename{0}` → `\(filename[0]` * **Внимание:** это пакет CE * **CHANGELOG:** 2.7  ### 13. `assets/plugins/managermanager/widgets/ddresizeimage/phpthumb.functions.php` * **Правка:** `\)string{\(i}` → `\)string[\(i]` * **Внимание:** это пакет CE * **CHANGELOG:** 2.7  ### 14. `manager/processors/login.processor.php` * **Правка:** Очистка CSRF-токенов (`clearCsrfTokens()`) после `\)_SESSION['mgrValidated'] = 1;`
+* **Правка:** `!empty($modx->config['debug'])` в `checkCsrfToken()`
+* **CHANGELOG:** 3.5
+* **ВНИМАНИЕ:** это локальный файл, **не коммитится** (в `.gitignore`). Правка хранится в `install/config.inc.tpl` и `docs/`.
+
+### 9. `manager/actions/mutate_content.dynamic.php`
+* **Правка A:** `($modx->config['use_breadcrumbs'] ?? 0)` — строка 601
+* **Правка B:** `$which_editor = $modx->config['which_editor'] ?? 'none'` — 909–910
+* **Правка C:** `($modx->config['which_editor'] ?? 'none')` — ~918
+* **Правка D:** `$editor = $modx->config['which_editor'] ?? 'none'` — ~942
+* **Правка E:** `($modx->config['group_tvs'] ?? 0)` — 1375
+* **Правка F:** `($use_udperms ?? 0)` — 1383
+* **CHANGELOG:** 2.5
+
+### 10. `assets/plugins/codemirror/codemirror.plugin.php`
+* **Правка A:** `($modx->config['manager_theme_mode'] ?? 0)` — 45
+* **Правка B:** `($modx->config['which_editor'] ?? 'none')` — 52
+* **Внимание:** это пакет CE
+* **CHANGELOG:** 2.6
+
+### 11. `assets/plugins/managermanager/mm.inc.php`
+* **Правка:** `datepicker_offset ?? ''` — 212
+* **Внимание:** это пакет CE
+* **CHANGELOG:** 2.7
+
+### 12. `assets/plugins/managermanager/widgets/ddresizeimage/phpthumb.class.php`
+* **Правка:** `$filename{0}` → `$filename[0]`
+* **Внимание:** это пакет CE
+* **CHANGELOG:** 2.7
+
+### 13. `assets/plugins/managermanager/widgets/ddresizeimage/phpthumb.functions.php`
+* **Правка:** `$string{$i}` → `$string[$i]`
+* **Внимание:** это пакет CE
+* **CHANGELOG:** 2.7
+
+### 14. `manager/processors/login.processor.php`
+* **Правка:** Очистка CSRF-токенов (`clearCsrfTokens()`) после `$_SESSION['mgrValidated'] = 1;`
 * **Причина:** Ротация токенов при входе (Задача A)
 * **CHANGELOG:** 3.6
 
@@ -137,6 +193,8 @@ git merge merge/upstream-YYYY-MM
 * **ВАЖНО (10.10.2026):** SimpleGallery на проде `studio-milstein.de` не создал таблицу `sg_images`. Решено вручную (SQL). **Стратегическое решение — SchemaGuard** (см. `docs/roadmap.md`, этап 0.3).
 * **WebP Converter (11.10.2026):** переведён из «без правок» в «с правками» — PHP 8.5 падал на `loadHTML()` при пустом контенте.
 
+---
+
 ## СВОЙ STORE — отдельный модуль
 
 Правки не затрагивают ядро CE. Не сломается при обновлении.
@@ -154,37 +212,17 @@ git merge merge/upstream-YYYY-MM
 
 **CHANGELOG:** раздел 14.
 
+## КАСТОМНЫЕ TV — ❌ ОТКАЗАЛИСЬ (21.10.2026)
+
+**Статус:** Разработка отменена. Из проекта удалено (`CHANGELOG`: раздел 20).
+
+### `image_alt_caption` и сниппет `getImage`
+* **Что было:** кастомная TV через `Custom Input` + `@INCLUDE/assets/tvs/image_alt_caption/image_alt_caption.php` (три поля + превью в JSON) и сниппет вывода `assets/snippets/getImage/snippet.getImage.php` (`[[getImage? &tv=image_studio]]`).
+* **Причина отказа:** в Evo 1.4 при сохранении документа движок жёстко ожидает стандартное поле `tv{ID}`. Скрипт TV генерировал промежуточное поле `tv{ID}_image`, из-за чего новые значения не перезаписывались в БД.
+* **Чем заменено:** используем две штатные TV Evo (`Image` + `Text`), например `image_alice` и `image_alice_alt`, с выводом напрямую в шаблоне: `<img src="[*image_alice*]" alt="[*image_alice_alt*]">`.
+* **Ограничения (архив):** кэш браузера решался патчем `header.inc.php` (пункт 5, правка E); `evoBabel` не копировал TV без добавления ID в настройки; при копировании документа связь значений могла не подтянуться.
+
 ---
-
-## КАСТОМНЫЕ TV — собственные разработки
-
-**Не зависит от ядра CE.** Не сломается при обновлении апстрима.
-
-### `image_alt_caption`
-
-**Тип:** кастомная TV через `custom input` + `@INCLUDE`.
-
-**Файлы:**
-* `assets/tvs/image_alt_caption/image_alt_caption.php` — рендер TV (три поля + превью)
-* `assets/snippets/getImage/snippet.getImage.php` — сниппет вывода
-
-**TV в админке:**
-* **Тип ввода:** `Custom Input`
-* **Возможные значения:** `@INCLUDE/assets/tvs/image_alt_caption/image_alt_caption.php`
-
-**Сниппет вывода:** `getImage` — читает JSON, выводит `<figure><img loading="lazy"><figcaption>...</figcaption></figure>`.
-
-**Вызов:**
-```php
-[[getImage? &tv=`image_studio`]]
-```
-
-**Ограничения:**
-1. Кэш браузера — решено патчем `header.inc.php` (пункт 5, правка E).
-2. `evoBabel` — TV не копируется при синхронизации языков. Добавлять ID TV в настройку `evoBabel`.
-3. Копирование документа — связь значений TV может не подтянуться.
-
-**CHANGELOG:** раздел 20.
 
 ## КЭШИРОВАНИЕ EVO — настройки прода
 
@@ -238,7 +276,9 @@ WHERE setting_name = 'cache_type';
 
 **Важно:** патчить **и** `install/`, **и** `assets/modules/store/installer/` — это разные файлы, но с одинаковыми багами.
 
-## SEO-ПАКЕТ seoVolo — собственная разработка
+---
+
+## SEO-ПАКЕТ `seoVolo` — собственная разработка
 
 **Не зависит от ядра CE.** Не сломается при обновлении.
 
@@ -294,6 +334,8 @@ WHERE setting_name = 'cache_type';
 
 **CHANGELOG:** раздел 15.
 
+---
+
 ## СВОИ РАЗРАБОТКИ (`cookieConsent`, Модуль бэкапов и `src/`)
 
 ### GDPR-баннер `cookieConsent` (v2.0.1, 09.11.2026)
@@ -342,7 +384,7 @@ WHERE setting_name = 'cache_type';
 * Официальный сайт: `evo.im` — избегаем упоминаний в коде
 * `https://github.com` — старая ветка, не используем
 
-## ЧЕК-ЛИСТ ПРИ МЕРЖЕ АПСТРИМА — ФАЗЫ 0 И 1
+## ЧЕК-ЛИСТ ПРИ МЕРЖЕ АПСТРИМА
 
 ### ФАЗА 0 — ПОДГОТОВКА (до любых действий)
 * [ ] 1. Убедиться, что релиз/фикс действительно нужен (security — да, остальное — по ситуации)
@@ -371,9 +413,11 @@ WHERE setting_name = 'cache_type';
 * [ ] 17c. **НЕ копировать** `docs/`, `packages/`, `CONTEXT.md`, `CHANGELOG*.md`, `patches-manifest.md`.
 * [ ] 17d. Проверить, что SEO-пакет не затронут.
 
-## ЧЕК-ЛИСТ ПРИ МЕРЖЕ АПСТРИМА — ФАЗА 2 (ЧАСТЬ 1: ЯДРО И ПАКЕТЫ)
+---
 
-### Админка — ядро
+### ФАЗА 2 — ТЕСТИРОВАНИЕ
+
+#### Админка — ядро
 * [ ] 18. Вход в админку
 * [ ] 19. Dashboard без ошибок
 * [ ] 20. Сохранение документа
@@ -388,7 +432,7 @@ WHERE setting_name = 'cache_type';
 * [ ] 29. Загрузка файла
 * [ ] 30. Менеджер файлов
 
-### CSRF-защита
+#### CSRF-защита
 * [ ] 31. Форма без токена → 403
 * [ ] 32. Форма с токеном → 200
 * [ ] 33. AJAX с `X-CSRF-TOKEN` → 200
@@ -396,7 +440,7 @@ WHERE setting_name = 'cache_type';
 * [ ] 35. CSRF-JS блок работает
 * [ ] 35a. SimpleGallery — вкладка открывается, AJAX работает
 
-### Наши пакеты (по одному)
+#### Наши пакеты (по одному)
 * [ ] 36. VoloLution Store → каталог грузится
 * [ ] 37. Store → установка пакета (MonthDate)
 * [ ] 38. Store → переустановка
@@ -418,9 +462,7 @@ WHERE setting_name = 'cache_type';
 * [ ] 54. DLSiblings
 * [ ] 55. MonthDate
 
-## ЧЕК-ЛИСТ ПРИ МЕРЖЕ АПСТРИМА — ФАЗА 2 (ЧАСТЬ 2: SEO, КЭШ, ФРОНТЕНД И ЛОГИ)
-
-### SEO-пакет `seoVolo`
+#### SEO-пакет `seoVolo`
 * [ ] 55a. Вкладка SEO в форме документа
 * [ ] 55b. Все 11 TV
 * [ ] 55c. Title генерируется
@@ -437,11 +479,11 @@ WHERE setting_name = 'cache_type';
 * [ ] 55n. Hreflang выводится
 * [ ] 55o. `og:locale` и `inLanguage` корректны
 
-### Кэш
+#### Кэш
 * [ ] 55p. `cache_type = 1` (13.10.2026)
 * [ ] 55q. `cache_snippets`, `cache_plugins`, `cache_chunks` — все `1`
 
-### Фронтенд сайта
+#### Фронтенд сайта
 * [ ] 56. Главная открывается
 * [ ] 57. Внутренняя страница открывается
 * [ ] 58. Меню работает
@@ -449,13 +491,13 @@ WHERE setting_name = 'cache_type';
 * [ ] 60. Изображения грузятся
 * [ ] 61. Кэш сбрасывается
 
-### Логи и метрики
+#### Логи и метрики
 * [ ] 62. PHP `error_log` — пусто
 * [ ] 63. Event log — нет ошибок
 * [ ] 64. MySQL — все таблицы: `SHOW TABLES LIKE 'gyl8_%';`
 * [ ] 65. Версия ядра в админке
 
-## ЧЕК-ЛИСТ ПРИ МЕРЖЕ АПСТРИМА — ФАЗЫ 3, 4 И ВРЕМЯ НА МЕРЖ
+---
 
 ### ФАЗА 3 — ФИКСАЦИЯ
 * [ ] 66. Обновить `CHANGELOG.md` (соответствующие части)

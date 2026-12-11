@@ -53,3 +53,7 @@ RewriteRule ^(.*)$ index.php?q=$1 [L,QSA]
 # Reduce server overhead by enabling output compression if supported.
 #php_flag zlib.output_compression On
 #php_value zlib.output_compression_level 5
+
+# Защита служебных директорий VoloLution CMS
+RewriteRule ^(src|docs|vendor|packages)/ - [F,L]
+RewriteRule ^assets/backup/.*\.(zip|sql|gz)$ - [F,L]
