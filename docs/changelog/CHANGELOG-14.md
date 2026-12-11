@@ -1,7 +1,5 @@
-CHANGELOG-14.md — Раздел 18–20 (последняя часть)
-Часть 14 из 14. Форк и новая архитектура + исправление CSRF-JS.
+# 📋 CHANGELOG — VoloLution CMS (Часть 14.1: Раздел 18 + Раздел 19.1–19.4)
 
-markdown
 ## РАЗДЕЛ 18. ФОРК И НОВАЯ АРХИТЕКТУРА
 
 **Дата решения:** 10.10.2026
@@ -16,19 +14,19 @@ markdown
 
 ### 18.2. Что осталось в силе
 
-- 13 патчей ядра (раздел 1).
-- CSRF-защита (раздел 3).
-- 6 патченных пакетов (раздел 4).
-- 10 пакетов без правок (раздел 5).
-- Свой Store (раздел 14).
-- SEO-пакет seoVolo (раздел 15).
-- Патчи корневого `install/` (раздел 16).
+* 13 патчей ядра (раздел 1).
+* CSRF-защита (раздел 3).
+* 6 патченных пакетов (раздел 4).
+* 10 пакетов без правок (раздел 5).
+* Свой Store (раздел 14).
+* SEO-пакет seoVolo (раздел 15).
+* Патчи корневого `install/` (раздел 16).
 
 ### 18.3. Что меняется
 
 | Область | Было | Стало |
-|---|---|---|
-| **Репозиторий** | Локальные копии + `github.com/srkkrs77/vololution` для packages | Форк `evocms-community/evolution` |
+| :--- | :--- | :--- |
+| **Репозиторий** | Локальные копии + `https://github.com` для packages | Форк `evocms-community/evolution` |
 | **Обновление апстрима** | Ручной накат по манифесту | `git merge upstream/1.4.x` |
 | **Патчи ядра** | Отдельный реестр + CLI-скрипт | Обычные коммиты |
 | **`patches-manifest.md`** | Инструкция для ручного наката | Реестр отличий (для разрешения конфликтов) |
@@ -38,45 +36,42 @@ markdown
 ### 18.4. Философия простоты
 
 **Сохраняем простоту Evo для разработчика:**
-
-- Сниппеты `[[snippet? &param=value]]`.
-- Чанки `[+placeholder+]`, `[*tv*]`, `[[snippet]]`.
-- TV, плагины, модули — как есть.
-- Прямой доступ к `$modx` в коде.
+* Сниппеты `[[snippet? &param=value]]`.
+* Чанки `[+placeholder+]`, `[*tv*]`, `[[snippet]]`.
+* TV, плагины, модули — как есть.
+* Прямой доступ к `$modx` в коде.
 
 **Запрещено окончательно:**
-
-- Laravel, Symfony, CodeIgniter, Yii.
-- Twig, Blade, Smarty, Mustache, Latte.
-- Doctrine, Eloquent, Propel.
-- SPA (Vue, React, Angular, Svelte) для управления.
-- Тяжёлые DI-контейнеры.
-- AJAX-first архитектура.
+* Laravel, Symfony, CodeIgniter, Yii.
+* Twig, Blade, Smarty, Mustache, Latte.
+* Doctrine, Eloquent, Propel.
+* SPA (Vue, React, Angular, Svelte) для управления.
+* Тяжёлые DI-контейнеры.
+* AJAX-first архитектура.
 
 **Разрешено:**
-
-- Composer — только для библиотек.
-- PSR-4 автозагрузка.
-- Типизация PHP 8.4+.
-- PDO для нового кода.
-- Минимальный AJAX — только автокомплит, предпросмотр, drag&drop.
-- PSR-3, PSR-14, PSR-7, PSR-15 — точечно.
+* Composer — только для библиотек.
+* PSR-4 автозагрузка.
+* Типизация PHP 8.4+.
+* PDO для нового кода.
+* Минимальный AJAX — только автокомплит, предпросмотр, drag&drop.
+* PSR-3, PSR-14, PSR-7, PSR-15 — точечно.
 
 ### 18.5. Архитектурные принципы
 
-- **Composer** + PSR-4 autoload.
-- **PSR-12** + `declare(strict_types=1)` + типизация.
-- **PSR-3, PSR-11, PSR-14, PSR-7, PSR-15** — точечно.
-- **PDO** для нового слоя БД; старый DBAPI остаётся для extras.
-- **`src/`** с namespace `Vololution\...`.
-- **Обратная совместимость с extras — критична.**
+* **Composer** + PSR-4 autoload.
+* **PSR-12** + `declare(strict_types=1)` + типизация.
+* **PSR-3, PSR-11, PSR-14, PSR-7, PSR-15** — точечно.
+* **PDO** для нового слоя БД; старый DBAPI остаётся для extras.
+* **`src/`** с namespace `Vololution\...`.
+* **Обратная совместимость с extras — критична.**
 
 ### 18.6. Политика апстрима
 
-- `upstream` = `evocms-community/evolution`.
-- Мержим **не каждый релиз**, а security-фиксы (обязательно), крупные багфиксы (по ситуации), новые фичи (только нужные).
-- Мерж — в отдельной ветке `merge/upstream-YYYY-MM`, тест на `vol.test`, потом в `main`.
-- После мержа — синхронизация `docs/patches-manifest.md`.
+* `upstream` = `evocms-community/evolution`.
+* Мержим **не каждый релиз**, а security-фиксы (обязательно), крупные багфиксы (по ситуации), новые фичи (только нужные).
+* Мерж — в отдельной ветке `merge/upstream-YYYY-MM`, тест на `vol.test`, потом в `main`.
+* После мержа — синхронизация `docs/patches-manifest.md`.
 
 ### 18.7. Первые шаги
 
@@ -93,10 +88,10 @@ markdown
 **Сайт:** `studio-milstein.de`
 
 При удалении ресурса:
+```sql
 Table 'dbs16208630.eh2v_sg_images' doesn't exist
 SQL > DELETE FROM dbs16208630.eh2v_sg_images WHERE sg_rid IN (1)
-
-text
+```
 
 **Причина:** SimpleGallery не создал таблицу `sg_images` при установке на хостинге.
 
@@ -115,11 +110,11 @@ text
 ### 19.1. Проблема
 
 На проде `studio-milstein.de` при открытии вкладки SimpleGallery в форме документа:
+```text
 Server-Fehler: 0
 InvalidStateError: Failed to execute 'setRequestHeader' on 'XMLHttpRequest':
 The object's state must be OPENED.
-
-text
+```
 
 Вкладка не открывалась, галерея не отображалась.
 
@@ -128,7 +123,6 @@ text
 В `header.inc.php` было **два** CSRF-JS-блока:
 
 1. **Первый** (в начале `<head>`) — корректный. Перехватывал `XMLHttpRequest.prototype.open` и `XMLHttpRequest.prototype.send` раздельно, `setRequestHeader` вызывался в `send` — после `open`.
-
 2. **Второй** (после блока с `evo.lang`) — **сломанный**. Перехватывал только `open`, и внутри него сразу вызывал `this.setRequestHeader(...)` **до** вызова оригинального `origOpen.apply()`. По спецификации XHR `setRequestHeader` нельзя вызывать до `open()` — отсюда `InvalidStateError`.
 
 Второй блок дополнительно дублировал логику первого: перехват `submit`, `fetch`, XHR. Это и есть техдолг из раздела 9.1, задача D.
@@ -139,23 +133,25 @@ text
 
 **Два блока объединены в один.** Итоговый блок:
 
-- `setRequestHeader` вызывается в `send`, а не в `open` — `InvalidStateError` исчезает.
-- Из второго блока перенесено полезное:
-  - перехват `HTMLFormElement.prototype.submit` (лечит прямые вызовы `form.submit()` — Системная конфигурация),
-  - `MutationObserver` для динамически созданных форм.
-- Дубли убраны.
-- Сохранены проверки `isSameOrigin` (токен не летит на чужие домены) и `isStateChanging` (не добавляется к GET/HEAD/OPTIONS).
-- Правка обёрнута в `try/catch` — если `setRequestHeader` по какой-то причине упадёт, это не сломает AJAX-запрос.
+* `setRequestHeader` вызывается в `send`, а не в `open` — `InvalidStateError` исчезает.
+* Из второго блока перенесено полезное:
+  * перехват `HTMLFormElement.prototype.submit` (лечит прямые вызовы `form.submit()` — Системная конфигурация),
+  * `MutationObserver` для динамически созданных форм.
+* Дубли убраны.
+* Сохранены проверки `isSameOrigin` (токен не летит на чужие домены) и `isStateChanging` (не добавляется к GET/HEAD/OPTIONS).
+* Правка обёрнута в `try/catch` — если `setRequestHeader` по какой-то причине упадёт, это не сломает AJAX-запрос.
 
 **Файл перезаписан целиком.**
 
 ### 19.4. Что проверено
 
-- ✅ Вкладка SimpleGallery в форме документа — открывается, галерея видна.
-- ✅ Загрузка изображения через SimpleGallery — работает.
-- ✅ Системная конфигурация — сохраняется.
-- ✅ Сохранение документа — работает.
-- ✅ Console браузера (F12) — ошибок `InvalidStateError` нет.
+* ✅ Вкладка SimpleGallery в форме документа — открывается, галерея видна.
+* ✅ Загрузка изображения через SimpleGallery — работает.
+* ✅ Системная конфигурация — сохраняется.
+* ✅ Сохранение документа — работает.
+* ✅ Console браузера (F12) — ошибок `InvalidStateError` нет.
+
+# 📋 CHANGELOG — VoloLution CMS (Часть 14.2: Раздел 19.5–19.7 + Раздел 20)
 
 ### 19.5. Новая версия `manager/includes/header.inc.php`
 
@@ -254,27 +250,26 @@ text
         return origSend.apply(this, arguments);
     };
 })();
-Удалён второй <script>-блок, который начинался сразу после evo.locale = '...'.
+```
 
-19.6. Где применено
-Прод studio-milstein.de — заменён файл.
+Удалён второй `<script>`-блок, который начинался сразу после `evo.locale = '...'`.
 
-Локальная копия C:\laragon\www\vol.test\manager\includes\header.inc.php — заменить.
+### 19.6. Где применено
 
-Дистрибутив D:\VoloLution-CMS-1.4.37\manager\includes\header.inc.php — заменить.
+* Прод `studio-milstein.de` — заменён файл.
+* Локальная копия `C:\laragon\www\vol.test\manager\includes\header.inc.php` — заменить.
+* Дистрибутив `D:\VoloLution-CMS-1.4.37\manager\includes\header.inc.php` — заменить.
 
-19.7. Уроки
-Дублирование кода — источник багов. Два блока делали одно и то же, но по-разному. Один работал, второй ломал.
+### 19.7. Уроки
 
-CSRF-перехват XHR должен вызывать setRequestHeader в send, не в open. Это неочевидно и легко ошибиться.
-
-Проверки isSameOrigin / isStateChanging обязательны — без них токен улетит на сторонние домены и на GET-запросы.
-
-Тестировать правки ядра на сторонних пакетах (SimpleGallery, MultiTV и т.д.), а не только на стандартных формах админки. Наш CSRF-патч 3.4 обкатывался только на ядре — отсюда пропустили.
+1. Дублирование кода — источник багов. Два блока делали одно и то же, но по-разному. Один работал, второй ломал.
+2. CSRF-перехват XHR должен вызывать `setRequestHeader` в `send`, не в `open`. Это неочевидно и легко ошибиться.
+3. Проверки `isSameOrigin` / `isStateChanging` обязательны — без них токен улетит на сторонние домены и на GET-запросы.
+4. Тестировать правки ядра на сторонних пакетах (SimpleGallery, MultiTV и т.д.), а не только на стандартных формах админки. Наш CSRF-патч 3.4 обкатывался только на ядре — отсюда пропустили.
 
 ---
 
-## РАЗДЕЛ 20. КАСТОМНАЯ TV image_alt_caption
+## РАЗДЕЛ 20. КАСТОМНАЯ TV `image_alt_caption`
 
 **Дата:** 11.10.2026  
 **Статус:** ✅ работает  
@@ -283,9 +278,9 @@ CSRF-перехват XHR должен вызывать setRequestHeader в send
 ### 20.1. Задача
 
 Нужна TV, которая хранит:
-- картинку (с Browse),
-- alt,
-- подпись (caption).
+* картинку (с Browse),
+* alt,
+* подпись (caption).
 
 Одной TV. Без MultiTV. С превью в форме.
 
@@ -296,39 +291,38 @@ CSRF-перехват XHR должен вызывать setRequestHeader в send
 **Файл:** `assets/tvs/image_alt_caption/image_alt_caption.php`
 
 **Что делает:**
-- Получает ID TV через `$field_id`.
-- Получает ID документа через `$_REQUEST['id']` (с fallback).
-- Читает JSON из `site_tmplvar_contentvalues`.
-- Рендерит три поля: изображение + Browse + превью, alt, подпись.
-- Синхронизирует JSON в скрытое поле через JS.
-- Превью — абсолютный URL через `MODX_SITE_URL`.
+* Получает ID TV через `\(field_id`. * Получает ID документа через `\)_REQUEST['id']` (с fallback).
+* Читает JSON из `site_tmplvar_contentvalues`.
+* Рендерит три поля: изображение + Browse + превью, alt, подпись.
+* Синхронизирует JSON в скрытое поле через JS.
+* Превью — абсолютный URL через `MODX_SITE_URL`.
 
 **TV:**
-- Тип ввода: `Custom Input`
-- Возможные значения: `@INCLUDE/assets/tvs/image_alt_caption/image_alt_caption.php`
+* Тип ввода: `Custom Input`
+* Возможные значения: `@INCLUDE/assets/tvs/image_alt_caption/image_alt_caption.php`
 
 **Сниппет вывода:** `getImage`
-- Принимает `&tv=` — имя TV.
-- Читает JSON, выводит `<figure><img ... loading="lazy"><figcaption>...</figcaption></figure>`.
+* Принимает `&tv=` — имя TV.
+* Читает JSON, выводит `<figure><img ... loading="lazy"><figcaption>...</figcaption></figure>`.
 
 **Вызов:**
-```
+```text
 [[getImage? &tv=`image_studio`]]
 ```
 
 ### 20.3. Известные ограничения
 
-1. Кэш браузера.** Форма может кэшироваться. Решено патчем `header.inc.php` (раздел 2.8).
-2. evoBabel.** При синхронизации языков TV не копируется автоматически. Нужно добавлять ID TV в настройку evoBabel «ids TV для синхронизации».
-3. Копирование документа.** При дублировании связь значений TV может не подтянуться.
+1. **Кэш браузера.** Форма может кэшироваться. Решено патчем `header.inc.php` (раздел 2.8).
+2. **evoBabel.** При синхронизации языков TV не копируется автоматически. Нужно добавлять ID TV в настройку evoBabel «ids TV для синхронизации».
+3. **Копирование документа.** При дублировании связь значений TV может не подтянуться.
 
 ### 20.4. В перспективе
 
 Оформить как отдельный пакет:
-- Дескриптор TV — `install/assets/tvs/image_alt_caption.tpl`
-- Сниппет — `install/assets/snippets/getImage.tpl`
-- Файл рендера — `assets/tvs/image_alt_caption/image_alt_caption.php`
-- README с описанием и ограничениями
+* Дескриптор TV — `install/assets/tvs/image_alt_caption.tpl`
+* Сниппет — `install/assets/snippets/getImage.tpl`
+* Файл рендера — `assets/tvs/image_alt_caption/image_alt_caption.php`
+* README с описанием и ограничениями
 
 Добавить в Store как 17-й пакет.
 
