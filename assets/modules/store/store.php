@@ -17,7 +17,7 @@
  * (namespace Vololution\Store\), with no Composer and no root src/.
  *
  * @package  Vololution\Store
- * @version  2.0.0
+ * @version  2.0.2
  */
 
 declare(strict_types=1);
@@ -44,8 +44,8 @@ if (!function_exists('voloStoreAutoload')) {
     /**
      * Автозагрузчик классов Vololution\Store\* / Autoloader for Vololution\Store\* classes.
      *
-     * Vololution\Store\Catalog            → src/Catalog.php
-     * Vololution\Store\Installer\Foo      → src/Installer/Foo.php (подпапки допускаются / subfolders allowed)
+     * Vololution\Store\Catalog       → src/Catalog.php
+     * Vololution\Store\Installer\Foo → src/Installer/Foo.php (подпапки допускаются / subfolders allowed)
      *
      * @param  string $class Полное имя класса / Fully qualified class name
      * @return void
@@ -133,10 +133,13 @@ if ($storePermission !== '' && !$modx->hasPermission($storePermission)) {
 // Служебные функции модуля / Module helper functions
 // ---------------------------------------------------------------------------
 // Все функции с префиксом voloStore*, чтобы не пересечься с ядром CMS.
-// All functions are prefixed with voloStore* to avoid collisions with the CMS core.
+// All functions are prefixed with voloStore*, to avoid collisions with the CMS core.
 if (!function_exists('voloStoreEnsureDir')) {
     /**
      * Создать каталог при отсутствии / Create the directory when it is missing.
+     *
+     * Каталог создаётся пошагово, чтобы точно знать, на каком уровне не хватило прав.
+     * The directory is created step by step to know exactly which level lacks permissions.
      *
      * @param  string $dir Путь к каталогу / Directory path
      * @return bool        true, если каталог существует и доступен на запись / true when it exists and is writable
@@ -147,14 +150,48 @@ if (!function_exists('voloStoreEnsureDir')) {
             return false;
         }
 
-        // Нормализуем завершающий слеш / Normalise the trailing slash
-        $dir = rtrim($dir, '/\\');
+        // Нормализуем разделители и завершающий слеш / Normalise the separators and the trailing slash
+        $dir = rtrim(str_replace('\\', '/', $dir), '/');
 
-        if (!is_dir($dir) && !@mkdir($dir, 0755, true) && !is_dir($dir)) {
+        if ($dir === '' || $dir === '.') {
             return false;
         }
 
-        return is_writable($dir);
+        // Каталог уже есть — проверяем право записи / The directory exists — verify write access
+        if (is_dir($dir)) {
+            return is_writable($dir);
+        }
+
+        // Собираем отсутствующие уровни снизу вверх / Collect the missing levels from the bottom up
+        $missing = [];
+        $cursor  = $dir;
+
+        while ($cursor !== '' && $cursor !== '.' && $cursor !== '/' && !is_dir($cursor)) {
+            $missing[] = $cursor;
+
+            $parent = rtrim(str_replace('\\', '/', dirname($cursor)), '/');
+            if ($parent === $cursor || $parent === '' || $parent === '.') {
+                break;
+            }
+
+            $cursor = $parent;
+        }
+
+        // Создаём от верхнего уровня к нижнему / Create from the top level down
+        foreach (array_reverse($missing) as $path) {
+            if (is_dir($path)) {
+                continue;
+            }
+
+            if (!@mkdir($path, 0755) && !is_dir($path)) {
+                return false;
+            }
+
+            // Явные права: umask может их урезать / Explicit permissions: umask may reduce them
+            @chmod($path, 0755);
+        }
+
+        return is_dir($dir) && is_writable($dir);
     }
 }
 
@@ -413,6 +450,7 @@ if (!function_exists('voloStoreBuildRows')) {
                 'file'              => (string) ($package['file'] ?? ''),
                 'name_in_modx'      => (string) ($package['name_in_modx'] ?? ($package['name'] ?? $id)),
                 'catalog_status'    => (string) ($package['status'] ?? ''),
+                'patched'           => !empty($package['patched']),
                 'installed_version' => $installedVersion,
                 'installed_at'      => is_array($installed) ? (string) ($installed['installed_at'] ?? '') : '',
                 'installed_source'  => is_array($installed) ? (string) ($installed['source'] ?? '') : '',
@@ -428,12 +466,37 @@ if (!function_exists('voloStoreBuildRows')) {
 // ---------------------------------------------------------------------------
 // Подготовка каталогов модуля / Prepare the module directories
 // ---------------------------------------------------------------------------
-// Рабочие каталоги создаются при первом запуске / Working directories are created on first run
+// Рабочие каталоги модуля создаются при первом запуске.
+// The module working directories are created on the first run.
 $storeDirErrors = [];
 foreach (['work', 'tmp', 'backup'] as $storeDirKey) {
     $storeDir = (string) ($storePaths[$storeDirKey] ?? '');
     if ($storeDir !== '' && !voloStoreEnsureDir($storeDir)) {
         $storeDirErrors[] = $storeDir;
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Каталог реестра установленных версий / The installed registry directory
+// ---------------------------------------------------------------------------
+// Реестр лежит в assets/cache/store/installed.json; каталог создаётся сразу,
+// чтобы save() не зависел от прав на создание файла в несуществующей папке.
+// The registry lives in assets/cache/store/installed.json; the directory is
+// created right away so that save() does not depend on creating a file inside
+// a missing folder.
+$storeRegistryFile = (string) ($storePaths['installed'] ?? '');
+$storeRegistryDir  = $storeRegistryFile !== ''
+    ? rtrim(str_replace('\\', '/', dirname($storeRegistryFile)), '/')
+    : '';
+
+$storeRegistryDirReady = false;
+if ($storeRegistryDir !== '' && $storeRegistryDir !== '.') {
+    $storeRegistryDirReady = voloStoreEnsureDir($storeRegistryDir);
+
+    if (!$storeRegistryDirReady) {
+        // Каталог реестра недоступен: показываем предупреждение один раз
+        // The registry directory is unavailable: warn once
+        $storeDirErrors[] = $storeRegistryDir;
     }
 }
 
@@ -471,6 +534,7 @@ $storeLang += [
     'flash_installed'      => 'Пакет установлен / Package installed',
     'flash_refresh'        => 'Каталог обновлён / Catalog refreshed',
     'warning_registry'     => 'Не удалось сохранить реестр установленных версий / Failed to save the installed registry',
+    'warning_registry_dir' => 'Каталог реестра недоступен на запись / The registry directory is not writable',
     'warning_cache'        => 'Ошибка очистки кэша CMS / CMS cache purge error',
 ];
 
@@ -484,7 +548,7 @@ $storeModuleUrl = voloStoreUrl($storeModuleId);
 // Объекты модуля / Module objects
 // ---------------------------------------------------------------------------
 // Реестр установленных версий / The installed-versions registry
-$storeRegistry = new \Vololution\Store\InstalledRegistry((string) ($storePaths['installed'] ?? ''));
+$storeRegistry = new \Vololution\Store\InstalledRegistry($storeRegistryFile);
 
 // Каталог пакетов / The package catalog
 $storeCatalog = new \Vololution\Store\Catalog($storeConfig);
@@ -614,8 +678,24 @@ if ((string) ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
 
                 // Сохранение реестра на диск / Persist the registry to disk
                 if (!$storeRegistry->save()) {
-                    voloStoreFlashAdd('warning', (string) ($storeLang['warning_registry'] ?? 'Registry save failed'));
+                    // Точная причина из класса реестра, если она известна
+                    // The exact reason from the registry class when it is known
+                    $storeRegistryReason = trim((string) $storeRegistry->getLastError());
+
+                    $storeRegistryMessage = (string) ($storeLang['warning_registry'] ?? 'Registry save failed');
+                    if ($storeRegistryReason !== '') {
+                        $storeRegistryMessage .= ': ' . $storeRegistryReason;
+                    }
+
+                    voloStoreFlashAdd('warning', $storeRegistryMessage);
                 }
+            } else {
+                // Реестр без идентификатора или версии бессмыслен / A registry entry without id or version is meaningless
+                voloStoreFlashAdd(
+                    'warning',
+                    'Реестр не обновлён: нет id или версии пакета / '
+                    . 'The registry was not updated: the package id or version is missing'
+                );
             }
 
             // Предупреждения установщика / Installer warnings
@@ -712,7 +792,17 @@ $storeFlashes = voloStoreFlashPull();
 if ($storeDirErrors !== []) {
     $storeFlashes[] = [
         'type' => 'error',
-        'text' => 'Нет доступа на запись / Directory is not writable: ' . implode(', ', $storeDirErrors),
+        'text' => 'Нет доступа на запись / Directory is not writable: '
+            . implode(', ', array_unique($storeDirErrors)),
+    ];
+}
+
+// Ошибка реестра, если она возникла при чтении / A registry error raised while reading
+$storeRegistryReadError = trim((string) $storeRegistry->getLastError());
+if ($storeRegistryReadError !== '') {
+    $storeFlashes[] = [
+        'type' => 'warning',
+        'text' => (string) ($storeLang['warning_registry'] ?? 'Registry error') . ': ' . $storeRegistryReadError,
     ];
 }
 
@@ -724,7 +814,8 @@ $storeInstalledAll = $storeRegistry->all();
 // ---------------------------------------------------------------------------
 // Переменные, доступные в шаблоне: $modx, $storeConfig, $storeLang, $storeRows,
 // $storeCounters, $storeFlashes, $storeCatalogMeta, $storeCatalogWarning,
-// $storeModuleUrl, $storeModuleId, $storeInstalledAll, $storeUi.
+// $storeModuleUrl, $storeModuleId, $storeInstalledAll, $storeUi,
+// $storeRegistryFile, $storeRegistryDirReady.
 // Variables available inside the template: the same list in English.
 $storeViewFile = rtrim((string) ($storePaths['views'] ?? ''), '/') . '/list.php';
 

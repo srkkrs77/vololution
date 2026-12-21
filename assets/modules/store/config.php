@@ -38,7 +38,7 @@ $module = $base . 'assets/modules/store/';
 // ---------------------------------------------------------------------------
 $catalogUrl = getenv('VOLOLUTION_STORE_CATALOG');
 if (!is_string($catalogUrl) || $catalogUrl === '') {
-    $catalogUrl = 'https://raw.githubusercontent.com/<owner>/<repo>/main/packages/catalog.json';
+    $catalogUrl = 'https://raw.githubusercontent.com/srkkrs77/vololution/main/packages/catalog.json';
 }
 
 return [
@@ -110,7 +110,7 @@ return [
         // Пустая строка — архив берётся по абсолютному URL из поля file.
         // Base URL for relative archive names from the catalog.
         // Empty string — the archive is taken from the absolute URL in the "file" field.
-        'archive_base_url' => 'https://raw.githubusercontent.com/<owner>/<repo>/main/packages/',
+        'archive_base_url' => 'https://raw.githubusercontent.com/srkkrs77/vololution/main/packages/',
     ],
 
     // -----------------------------------------------------------------------

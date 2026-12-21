@@ -21,13 +21,17 @@
  *    atomic write: temp file + rename, with flock during the write;
  *  - при невозможности атомарной записи выполняется прямой fallback-запись;
  *    when an atomic write is impossible, a direct fallback write is attempted;
+ *  - длина записанных данных сверяется с фактической длиной буфера,
+ *    а не с strlen($json) + 1 — на Windows PHP_EOL занимает 2 байта;
+ *    the written length is compared with the actual buffer length,
+ *    not with strlen($json) + 1 — on Windows PHP_EOL takes 2 bytes;
  *  - повреждённый файл не теряется: он копируется в *.corrupt-<time>;
  *    a corrupted file is not lost: it is copied to *.corrupt-<time>;
  *  - конструктор никогда не бросает исключений, чтобы не ломать страницу модуля.
  *    the constructor never throws, so the module page cannot be broken by it.
  *
  * @package  Vololution\Store
- * @version  2.0.1
+ * @version  2.0.2
  */
 
 declare(strict_types=1);
@@ -364,9 +368,15 @@ class InstalledRegistry
             return false;
         }
 
+        // Буфер записи: JSON + перевод строки в конце файла
+        // The write buffer: JSON plus a trailing newline
+        // Внимание: PHP_EOL на Windows — это "\r\n", то есть 2 байта.
+        // Note: PHP_EOL on Windows is "\r\n", i.e. 2 bytes.
+        $data = $json . PHP_EOL;
+
         // Основной путь: атомарная запись через временный файл
         // The primary path: an atomic write through a temp file
-        if ($this->writeAtomically($json)) {
+        if ($this->writeAtomically($data)) {
             $this->dirty     = false;
             $this->lastError = '';
 
@@ -375,7 +385,7 @@ class InstalledRegistry
 
         // Резервный путь: прямая запись, если подмена файла недоступна
         // The fallback path: a direct write when the file replacement is unavailable
-        if ($this->writeDirectly($json)) {
+        if ($this->writeDirectly($data)) {
             $this->dirty     = false;
             $this->lastError = '';
 
@@ -516,10 +526,16 @@ class InstalledRegistry
     /**
      * Атомарная запись через временный файл и rename / An atomic write through a temp file and rename.
      *
-     * @param  string $json Готовый JSON / The ready JSON
+     * Длина записи сверяется с длиной самого буфера $data, а не с strlen($json) + 1:
+     * на Windows PHP_EOL — два байта, и прежняя проверка всегда давала false.
+     * The written length is compared with the length of the $data buffer itself,
+     * not with strlen($json) + 1: on Windows PHP_EOL is two bytes, and the
+     * previous check always returned false.
+     *
+     * @param  string $data Готовый буфер записи / The ready write buffer
      * @return bool
      */
-    private function writeAtomically(string $json): bool
+    private function writeAtomically(string $data): bool
     {
         // Временный файл в том же каталоге: rename атомарен только в пределах ФС
         // The temp file lives in the same directory: rename is atomic only within one filesystem
@@ -534,12 +550,15 @@ class InstalledRegistry
             return false;
         }
 
+        // Ожидаемая длина — фактическая длина буфера / The expected length is the actual buffer length
+        $expected = strlen($data);
+
         $writtenOk = false;
         try {
             // Блокировка на время записи / Lock during the write
             if (@flock($handle, LOCK_EX)) {
-                $bytes     = @fwrite($handle, $json . PHP_EOL);
-                $writtenOk = ($bytes !== false && $bytes === strlen($json) + 1);
+                $bytes     = @fwrite($handle, $data);
+                $writtenOk = ($bytes !== false && $bytes === $expected);
                 @fflush($handle);
                 @flock($handle, LOCK_UN);
             }
@@ -550,7 +569,12 @@ class InstalledRegistry
         // Запись не удалась — удаляем временный файл / The write failed — remove the temp file
         if (!$writtenOk) {
             @unlink($tmp);
-            $this->lastError = 'InstalledRegistry: write failed for ' . $this->file;
+
+            // В сообщении — фактические числа, чтобы причина была видна сразу
+            // The message carries the actual numbers so the cause is visible at once
+            $this->lastError = 'InstalledRegistry: write failed for ' . $this->file
+                . ' (expected ' . $expected . ' bytes)';
+
             return false;
         }
 
@@ -575,10 +599,10 @@ class InstalledRegistry
      * Used when rename is forbidden (some hostings and network filesystems)
      * but the file itself can be opened for writing.
      *
-     * @param  string $json Готовый JSON / The ready JSON
+     * @param  string $data Готовый буфер записи / The ready write buffer
      * @return bool
      */
-    private function writeDirectly(string $json): bool
+    private function writeDirectly(string $data): bool
     {
         $handle = @fopen($this->file, 'cb');
         if ($handle === false) {
@@ -586,13 +610,16 @@ class InstalledRegistry
             return false;
         }
 
+        // Ожидаемая длина — фактическая длина буфера / The expected length is the actual buffer length
+        $expected = strlen($data);
+
         $ok = false;
         try {
             if (@flock($handle, LOCK_EX)) {
                 // Очищаем файл перед записью / Truncate the file before writing
                 if (@ftruncate($handle, 0) && @rewind($handle)) {
-                    $bytes = @fwrite($handle, $json . PHP_EOL);
-                    $ok    = ($bytes !== false && $bytes === strlen($json) + 1);
+                    $bytes = @fwrite($handle, $data);
+                    $ok    = ($bytes !== false && $bytes === $expected);
                 }
                 @fflush($handle);
                 @flock($handle, LOCK_UN);
@@ -602,7 +629,11 @@ class InstalledRegistry
         }
 
         if (!$ok) {
-            $this->lastError = 'InstalledRegistry: direct write failed for ' . $this->file;
+            // В сообщении — фактические числа, чтобы причина была видна сразу
+            // The message carries the actual numbers so the cause is visible at once
+            $this->lastError = 'InstalledRegistry: direct write failed for ' . $this->file
+                . ' (expected ' . $expected . ' bytes)';
+
             return false;
         }
 
