@@ -15,15 +15,19 @@
  * Class properties:
  *  - ленивая загрузка: файл читается при первом обращении, а не в конструкторе;
  *    lazy loading: the file is read on first access, not in the constructor;
+ *  - родительский каталог создаётся автоматически перед записью;
+ *    the parent directory is created automatically before writing;
  *  - запись атомарна: временный файл + rename, с flock на время записи;
  *    atomic write: temp file + rename, with flock during the write;
- *  - повреждённый файл не теряется: он переименовывается в *.corrupt-<time>;
- *    a corrupted file is not lost: it is renamed to *.corrupt-<time>;
+ *  - при невозможности атомарной записи выполняется прямой fallback-запись;
+ *    when an atomic write is impossible, a direct fallback write is attempted;
+ *  - повреждённый файл не теряется: он копируется в *.corrupt-<time>;
+ *    a corrupted file is not lost: it is copied to *.corrupt-<time>;
  *  - конструктор никогда не бросает исключений, чтобы не ломать страницу модуля.
  *    the constructor never throws, so the module page cannot be broken by it.
  *
  * @package  Vololution\Store
- * @version  2.0.0
+ * @version  2.0.1
  */
 
 declare(strict_types=1);
@@ -39,8 +43,10 @@ use JsonException;
  * Формат файла / File format:
  * {
  *   "schema_version": 1,
+ *   "updated_at": "2026-11-16T12:30:00+00:00",
  *   "packages": {
  *     "voloBackup": {
+ *       "id": "voloBackup",
  *       "version": "1.0.0",
  *       "installed_at": "2026-11-16T12:30:00+00:00",
  *       "source": "catalog"
@@ -64,6 +70,12 @@ class InstalledRegistry
 
     /** Разрешённые значения поля source / Allowed source field values */
     public const SOURCES = ['catalog', 'local'];
+
+    /** Права на создаваемые каталоги / Permissions for the created directories */
+    private const DIR_MODE = 0755;
+
+    /** Права на файл реестра / Permissions for the registry file */
+    private const FILE_MODE = 0644;
 
     // -----------------------------------------------------------------------
     // Состояние / State
@@ -329,16 +341,8 @@ class InstalledRegistry
             return false;
         }
 
-        // Каталог должен существовать; создаём при необходимости / The directory must exist; create it when needed
-        $dir = dirname($this->file);
-        if (!is_dir($dir) && !@mkdir($dir, 0755, true) && !is_dir($dir)) {
-            $this->lastError = 'InstalledRegistry: cannot create directory ' . $dir;
-            return false;
-        }
-
-        // Каталог должен быть доступен на запись / The directory must be writable
-        if (!is_writable($dir)) {
-            $this->lastError = 'InstalledRegistry: directory is not writable ' . $dir;
+        // Родительский каталог создаётся автоматически / The parent directory is created automatically
+        if (!$this->ensureDirectory()) {
             return false;
         }
 
@@ -360,6 +364,163 @@ class InstalledRegistry
             return false;
         }
 
+        // Основной путь: атомарная запись через временный файл
+        // The primary path: an atomic write through a temp file
+        if ($this->writeAtomically($json)) {
+            $this->dirty     = false;
+            $this->lastError = '';
+
+            return true;
+        }
+
+        // Резервный путь: прямая запись, если подмена файла недоступна
+        // The fallback path: a direct write when the file replacement is unavailable
+        if ($this->writeDirectly($json)) {
+            $this->dirty     = false;
+            $this->lastError = '';
+
+            return true;
+        }
+
+        // Обе стратегии не сработали — lastError заполнен подробностями
+        // Both strategies failed — lastError holds the details
+        return false;
+    }
+
+    // -----------------------------------------------------------------------
+    // Каталог реестра / The registry directory
+    // -----------------------------------------------------------------------
+
+    /**
+     * Каталог, в котором лежит файл реестра / The directory holding the registry file.
+     *
+     * @return string Путь без завершающего слеша или пустая строка / A path without a trailing slash or an empty string
+     */
+    private function directoryPath(): string
+    {
+        $dir = str_replace('\\', '/', dirname($this->file));
+        $dir = rtrim($dir, '/');
+
+        // dirname('.') возвращает '.', а нам нужен реальный каталог / dirname('.') returns '.', a real directory is required
+        if ($dir === '' || $dir === '.') {
+            return '';
+        }
+
+        return $dir;
+    }
+
+    /**
+     * Создать родительский каталог реестра при необходимости / Create the registry parent directory when needed.
+     *
+     * Каталог создаётся пошагово: сначала самый верхний отсутствующий уровень,
+     * затем вложенные. Так диагностика точнее, чем у одиночного mkdir(..., true),
+     * и видно, на каком именно уровне не хватило прав.
+     * The directory is created step by step: the highest missing level first,
+     * then the nested ones. This gives better diagnostics than a single
+     * mkdir(..., true) and shows the exact level that lacks permissions.
+     *
+     * @return bool true, если каталог существует и доступен на запись / true when it exists and is writable
+     */
+    private function ensureDirectory(): bool
+    {
+        $dir = $this->directoryPath();
+
+        // Пустой путь означает, что каталог определить нельзя / An empty path means the directory cannot be resolved
+        if ($dir === '') {
+            $this->lastError = 'InstalledRegistry: cannot resolve the directory for ' . $this->file;
+            return false;
+        }
+
+        // Каталог уже есть — проверяем право записи / The directory exists — verify write access
+        if (is_dir($dir)) {
+            if (!is_writable($dir)) {
+                $this->lastError = 'InstalledRegistry: directory is not writable ' . $dir;
+                return false;
+            }
+
+            return true;
+        }
+
+        // Собираем список отсутствующих уровней снизу вверх
+        // Collect the missing levels from the bottom up
+        $missing = [];
+        $cursor  = $dir;
+
+        while ($cursor !== '' && $cursor !== '.' && $cursor !== '/' && !is_dir($cursor)) {
+            $missing[] = $cursor;
+
+            $parent = rtrim(str_replace('\\', '/', dirname($cursor)), '/');
+
+            // Дошли до корня файловой системы / Reached the filesystem root
+            if ($parent === $cursor || $parent === '' || $parent === '.') {
+                break;
+            }
+
+            $cursor = $parent;
+        }
+
+        // Создаём от верхнего уровня к нижнему / Create from the top level down
+        foreach (array_reverse($missing) as $path) {
+            if (is_dir($path)) {
+                continue;
+            }
+
+            // Одиночный mkdir на каждом уровне: понятная ошибка при отказе
+            // A single mkdir per level: a clear error on failure
+            $created = @mkdir($path, self::DIR_MODE);
+
+            if (!$created && !is_dir($path)) {
+                $this->lastError = 'InstalledRegistry: cannot create directory ' . $path
+                    . $this->lastPhpErrorSuffix();
+                return false;
+            }
+
+            // Права выставляем явно: umask может их урезать / Permissions are set explicitly: umask may reduce them
+            @chmod($path, self::DIR_MODE);
+        }
+
+        // Итоговая проверка / The final verification
+        if (!is_dir($dir)) {
+            $this->lastError = 'InstalledRegistry: directory still missing ' . $dir;
+            return false;
+        }
+
+        if (!is_writable($dir)) {
+            $this->lastError = 'InstalledRegistry: directory is not writable ' . $dir;
+            return false;
+        }
+
+        return true;
+    }
+
+    /**
+     * Текст последней ошибки PHP как суффикс сообщения / The last PHP error as a message suffix.
+     *
+     * @return string Пустая строка, если ошибки нет / An empty string when there is no error
+     */
+    private function lastPhpErrorSuffix(): string
+    {
+        $error = error_get_last();
+        if (!is_array($error) || !isset($error['message'])) {
+            return '';
+        }
+
+        // Возвращаем только текст, без путей трассировки / Only the text, without trace paths
+        return ' (' . (string) $error['message'] . ')';
+    }
+
+    // -----------------------------------------------------------------------
+    // Стратегии записи / Write strategies
+    // -----------------------------------------------------------------------
+
+    /**
+     * Атомарная запись через временный файл и rename / An atomic write through a temp file and rename.
+     *
+     * @param  string $json Готовый JSON / The ready JSON
+     * @return bool
+     */
+    private function writeAtomically(string $json): bool
+    {
         // Временный файл в том же каталоге: rename атомарен только в пределах ФС
         // The temp file lives in the same directory: rename is atomic only within one filesystem
         $tmp = $this->file . '.tmp-' . getmypid() . '-' . bin2hex(random_bytes(4));
@@ -367,7 +528,9 @@ class InstalledRegistry
         // Открываем временный файл с блокировкой / Open the temp file with a lock
         $handle = @fopen($tmp, 'wb');
         if ($handle === false) {
-            $this->lastError = 'InstalledRegistry: cannot open temp file ' . $tmp;
+            // Не удалось даже создать временный файл — сразу переходим к резерву
+            // Even the temp file could not be created — go to the fallback at once
+            $this->lastError = 'InstalledRegistry: cannot open temp file ' . $tmp . $this->lastPhpErrorSuffix();
             return false;
         }
 
@@ -375,7 +538,7 @@ class InstalledRegistry
         try {
             // Блокировка на время записи / Lock during the write
             if (@flock($handle, LOCK_EX)) {
-                $bytes = @fwrite($handle, $json . PHP_EOL);
+                $bytes     = @fwrite($handle, $json . PHP_EOL);
                 $writtenOk = ($bytes !== false && $bytes === strlen($json) + 1);
                 @fflush($handle);
                 @flock($handle, LOCK_UN);
@@ -391,19 +554,59 @@ class InstalledRegistry
             return false;
         }
 
-        // Права на файл: только чтение/запись владельцу / File permissions: owner read/write only
-        @chmod($tmp, 0644);
+        // Права на файл / File permissions
+        @chmod($tmp, self::FILE_MODE);
 
         // Атомарная подмена файла / Atomic file replacement
         if (!@rename($tmp, $this->file)) {
             @unlink($tmp);
-            $this->lastError = 'InstalledRegistry: rename failed for ' . $this->file;
+            $this->lastError = 'InstalledRegistry: rename failed for ' . $this->file . $this->lastPhpErrorSuffix();
             return false;
         }
 
-        // Изменения зафиксированы / The changes are now persisted
-        $this->dirty    = false;
-        $this->lastError = '';
+        return true;
+    }
+
+    /**
+     * Прямая запись без временного файла / A direct write without a temp file.
+     *
+     * Используется, когда rename запрещён (некоторые хостинги и сетевые ФС),
+     * но сам файл открыть на запись можно.
+     * Used when rename is forbidden (some hostings and network filesystems)
+     * but the file itself can be opened for writing.
+     *
+     * @param  string $json Готовый JSON / The ready JSON
+     * @return bool
+     */
+    private function writeDirectly(string $json): bool
+    {
+        $handle = @fopen($this->file, 'cb');
+        if ($handle === false) {
+            $this->lastError = 'InstalledRegistry: cannot open ' . $this->file . ' for writing' . $this->lastPhpErrorSuffix();
+            return false;
+        }
+
+        $ok = false;
+        try {
+            if (@flock($handle, LOCK_EX)) {
+                // Очищаем файл перед записью / Truncate the file before writing
+                if (@ftruncate($handle, 0) && @rewind($handle)) {
+                    $bytes = @fwrite($handle, $json . PHP_EOL);
+                    $ok    = ($bytes !== false && $bytes === strlen($json) + 1);
+                }
+                @fflush($handle);
+                @flock($handle, LOCK_UN);
+            }
+        } finally {
+            @fclose($handle);
+        }
+
+        if (!$ok) {
+            $this->lastError = 'InstalledRegistry: direct write failed for ' . $this->file;
+            return false;
+        }
+
+        @chmod($this->file, self::FILE_MODE);
 
         return true;
     }
@@ -429,9 +632,9 @@ class InstalledRegistry
             return;
         }
 
-        $this->loaded = true;
-        $this->packages = [];
-        $this->dirty = false;
+        $this->loaded    = true;
+        $this->packages  = [];
+        $this->dirty     = false;
         $this->lastError = '';
 
         // Файла нет — пустой реестр / No file — an empty registry
@@ -471,7 +674,7 @@ class InstalledRegistry
         // Новый формат: {schema_version, packages} / The current format: {schema_version, packages}
         $source = $decoded;
         if (isset($decoded['packages']) && is_array($decoded['packages'])) {
-            $source = $decoded['packages'];
+            $source        = $decoded['packages'];
             $schemaVersion = (int) ($decoded['schema_version'] ?? 0);
 
             // Файл новее этого кода — читаем, но предупреждаем / The file is newer than this code — read it, but warn

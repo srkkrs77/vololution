@@ -18,23 +18,31 @@
  *    пакета, прежний режим восстанавливается в finally;
  *    SET SESSION sql_mode='' runs on the same connection before the first
  *    package SQL statement and the previous mode is restored in finally;
- *  - имена таблиц строго по ядру Evolution CMS 1.4;
- *    the table names follow the Evolution CMS 1.4 core exactly;
+ *  - имена таблиц и колонок строго по ядру Evolution CMS 1.4.37;
+ *    the table and column names follow the Evolution CMS 1.4.37 core exactly;
  *  - после успешной установки вызывается $modx->clearCache('full').
  *    $modx->clearCache('full') is called after a successful installation.
  *
- * Имена таблиц ядра Evolution CMS 1.4 (проверено по install/setup.sql):
- * Evolution CMS 1.4 core table names (verified against install/setup.sql):
+ * Имена таблиц ядра Evolution CMS 1.4.37 (проверено по install/setup.sql):
+ * Evolution CMS 1.4.37 core table names (verified against install/setup.sql):
  *  categories            ← категории элементов (НЕ site_categories)
  *  site_snippets         ← сниппеты / snippets
  *  site_plugins          ← плагины / plugins
  *  site_modules          ← модули / modules
  *  site_htmlsnippets     ← чанки / chunks
- *  site_system_events    ← события / events
+ *  system_eventnames     ← имена системных событий (НЕ site_system_events)
  *  site_plugin_events    ← привязка плагинов к событиям / plugin-event bindings
  *
+ * Колонки ядра / The core columns:
+ *  system_eventnames:  id, name, service, groupname
+ *  site_plugin_events: pluginid, evtid, priority
+ *                      Внимание: колонка ID события называется evtid,
+ *                      а не eventid — на этом падала привязка.
+ *                      Note: the event id column is evtid, not eventid —
+ *                      this is what broke the event binding.
+ *
  * @package  Vololution\Store
- * @version  2.0.2
+ * @version  2.0.4
  */
 
 declare(strict_types=1);
@@ -65,8 +73,8 @@ class PackageInstaller
     /**
      * Карта типов элементов на таблицы БД / Element type to DB table map.
      *
-     * Имена строго по ядру Evolution CMS 1.4.
-     * The names follow the Evolution CMS 1.4 core exactly.
+     * Имена строго по ядру Evolution CMS 1.4.37.
+     * The names follow the Evolution CMS 1.4.37 core exactly.
      */
     private const ELEMENT_TABLES = [
         'snippet' => 'site_snippets',
@@ -87,19 +95,39 @@ class PackageInstaller
      * Таблицы категорий в порядке предпочтения / The category tables in preference order.
      *
      * В Evolution CMS 1.4 таблица называется `categories`.
-     * `site_categories` оставлена вторым кандидатом только для совместимости
-     * с нестандартными сборками: если основной таблицы нет, берётся она.
      * In Evolution CMS 1.4 the table is named `categories`.
-     * `site_categories` stays as a second candidate only for compatibility with
-     * non-standard builds: when the primary table is missing it is used instead.
      */
     private const CATEGORY_TABLES = ['categories', 'site_categories'];
 
-    /** Таблица событий / The events table */
-    private const EVENTS_TABLE = 'site_system_events';
+    /**
+     * Таблица имён системных событий / The system event names table.
+     *
+     * Колонки ядра: id, name, service, groupname.
+     * The core columns: id, name, service, groupname.
+     */
+    private const EVENTS_TABLE = 'system_eventnames';
 
-    /** Таблица привязки событий к плагинам / The plugin-event binding table */
+    /**
+     * Таблица привязки событий к плагинам / The plugin-event binding table.
+     *
+     * Колонки ядра: pluginid, evtid, priority. Первичный ключ — пара
+     * (pluginid, evtid), поэтому повторная вставка той же пары даёт ошибку
+     * Duplicate entry, и её нужно отсекать проверкой до INSERT.
+     * The core columns: pluginid, evtid, priority. The primary key is the
+     * (pluginid, evtid) pair, so inserting the same pair again raises a
+     * Duplicate entry error that must be filtered before the INSERT.
+     */
     private const PLUGIN_EVENTS_TABLE = 'site_plugin_events';
+
+    /**
+     * Возможные имена колонки ID события / The possible event id column names.
+     *
+     * Первым идёт точное имя ядра `evtid`. Остальные варианты оставлены как
+     * совместимость с форками и старыми дампами.
+     * The core name `evtid` comes first. The other variants stay as
+     * compatibility with forks and older dumps.
+     */
+    private const EVENT_ID_COLUMNS = ['evtid', 'eventid'];
 
     /** Максимальное число выполняемых SQL-инструкций на файл / Maximum SQL statements per file */
     private const MAX_SQL_STATEMENTS = 5000;
@@ -1187,11 +1215,6 @@ class PackageInstaller
     /**
      * Имя таблицы категорий / The category table name.
      *
-     * В Evolution CMS 1.4 это `categories`. Метод определяет фактическое имя
-     * по схеме и кэширует его на время установки.
-     * In Evolution CMS 1.4 the table is `categories`. The method resolves the
-     * actual name from the schema and caches it for the installation run.
-     *
      * @return string Имя таблицы без префикса или пустая строка / The unprefixed table name or an empty string
      */
     private function categoryTableName(): string
@@ -1306,10 +1329,42 @@ class PackageInstaller
     }
 
     /**
+     * Имя колонки ID события в таблице привязки / The event id column name in the binding table.
+     *
+     * В ядре Evolution CMS 1.4.37 это `evtid`; вариант `eventid` поддерживается
+     * только для форков и старых дампов.
+     * In the Evolution CMS 1.4.37 core this is `evtid`; the `eventid` variant is
+     * supported for forks and older dumps only.
+     *
+     * @return string Пустая строка, если колонки нет / An empty string when the column is missing
+     */
+    private function eventIdColumn(): string
+    {
+        $columns = $this->tableColumns(self::PLUGIN_EVENTS_TABLE);
+        if ($columns === []) {
+            return '';
+        }
+
+        foreach (self::EVENT_ID_COLUMNS as $candidate) {
+            if (in_array($candidate, $columns, true)) {
+                return $candidate;
+            }
+        }
+
+        return '';
+    }
+
+    /**
      * Привязать события к плагину / Bind events to a plugin.
      *
-     * Таблицы: site_plugin_events и site_system_events — как в ядре Evo 1.4.
-     * Tables: site_plugin_events and site_system_events — as in the Evo 1.4 core.
+     * Имена событий живут в `system_eventnames` (id, name, service, groupname),
+     * привязка — в `site_plugin_events` (pluginid, evtid, priority).
+     * Первичный ключ таблицы привязки — пара (pluginid, evtid), поэтому наличие
+     * проверяется до INSERT, иначе MySQL вернёт Duplicate entry.
+     * The event names live in `system_eventnames` (id, name, service, groupname),
+     * the bindings live in `site_plugin_events` (pluginid, evtid, priority).
+     * The binding table primary key is the (pluginid, evtid) pair, so existence is
+     * checked before the INSERT, otherwise MySQL returns Duplicate entry.
      *
      * @param  int                $pluginId Идентификатор плагина / The plugin id
      * @param  array<int, string> $events   Имена событий / Event names
@@ -1318,6 +1373,13 @@ class PackageInstaller
     private function bindPluginEvents(int $pluginId, array $events): array
     {
         $bound = [];
+
+        // Плагин обязан иметь корректный id / The plugin must have a valid id
+        if ($pluginId <= 0) {
+            $this->warn('Некорректный id плагина, привязка событий пропущена / '
+                . 'Invalid plugin id, event binding was skipped: ' . $pluginId);
+            return $bound;
+        }
 
         $eventsTable = $this->table(self::PLUGIN_EVENTS_TABLE);
         $systemTable = $this->table(self::EVENTS_TABLE);
@@ -1332,8 +1394,31 @@ class PackageInstaller
         $systemColumns = $this->tableColumns(self::EVENTS_TABLE);
 
         if ($eventColumns === [] || $systemColumns === []) {
-            $this->warn('Схема таблиц событий недоступна, привязка пропущена. / '
-                . 'The event table schema is unavailable, binding was skipped.');
+            $this->warn('Схема таблиц событий недоступна, привязка пропущена / '
+                . 'The event table schema is unavailable, binding was skipped: '
+                . self::PLUGIN_EVENTS_TABLE . ', ' . self::EVENTS_TABLE);
+            return $bound;
+        }
+
+        // Колонка ID события: в ядре evtid / The event id column: evtid in the core
+        $eventIdColumn = $this->eventIdColumn();
+        if ($eventIdColumn === '') {
+            $this->warn('В ' . self::PLUGIN_EVENTS_TABLE . ' нет колонки evtid / '
+                . 'The evtid column is missing in ' . self::PLUGIN_EVENTS_TABLE);
+            return $bound;
+        }
+
+        // Имя события обязательно в таблице имён / The event name is required in the names table
+        if (!in_array('name', $systemColumns, true)) {
+            $this->warn('Нет колонки name в ' . self::EVENTS_TABLE . ' / '
+                . 'The name column is missing in ' . self::EVENTS_TABLE);
+            return $bound;
+        }
+
+        // Колонка pluginid обязательна в привязке / The pluginid column is mandatory in the binding table
+        if (!in_array('pluginid', $eventColumns, true)) {
+            $this->warn('В ' . self::PLUGIN_EVENTS_TABLE . ' нет колонки pluginid / '
+                . 'The pluginid column is missing in ' . self::PLUGIN_EVENTS_TABLE);
             return $bound;
         }
 
@@ -1350,13 +1435,33 @@ class PackageInstaller
             ) ?? 0);
 
             if ($eventId <= 0) {
-                if (!in_array('name', $systemColumns, true)) {
-                    $this->warn('Событие не найдено / The event was not found: ' . $event);
-                    continue;
+                // Заполняем только существующие колонки: в ядре это name,
+                // service и groupname; последние две имеют значения по умолчанию.
+                // Only existing columns are filled: in the core these are name,
+                // service and groupname; the latter two have default values.
+                $insertColumns = ['name' => $event];
+
+                if (in_array('service', $systemColumns, true)) {
+                    $insertColumns['service'] = 1;
+                }
+                if (in_array('groupname', $systemColumns, true)) {
+                    $insertColumns['groupname'] = '';
                 }
 
-                if (!$this->execRaw('INSERT INTO ' . $systemTable . ' (name) VALUES (' . $this->quote($event) . ')')) {
-                    $this->warn('Событие не создано / The event was not created: ' . $event);
+                $insertColumns = array_intersect_key($insertColumns, array_flip($systemColumns));
+
+                $names  = [];
+                $values = [];
+                foreach ($insertColumns as $column => $value) {
+                    $names[]  = '`' . $column . '`';
+                    $values[] = $this->quoteSqlValue($value);
+                }
+
+                $sql = 'INSERT INTO ' . $systemTable
+                    . ' (' . implode(', ', $names) . ') VALUES (' . implode(', ', $values) . ')';
+
+                if (!$this->execRaw($sql)) {
+                    $this->warn('Событие не создано / The event was not created: ' . $event . ' — ' . $this->dbError());
                     continue;
                 }
 
@@ -1364,13 +1469,17 @@ class PackageInstaller
             }
 
             if ($eventId <= 0) {
+                $this->warn('Не удалось получить id события / Cannot resolve the event id: ' . $event);
                 continue;
             }
 
-            // Уже привязано? / Already bound?
+            // Уже привязано? Проверка ДО вставки: первичный ключ (pluginid, evtid)
+            // Already bound? The check runs BEFORE the insert: the primary key is (pluginid, evtid)
             $alreadyBound = $this->dbValue(
                 'SELECT pluginid FROM ' . $eventsTable
-                . ' WHERE pluginid = ' . $pluginId . ' AND eventid = ' . $eventId . ' LIMIT 1'
+                . ' WHERE pluginid = ' . $pluginId
+                . ' AND `' . $eventIdColumn . '` = ' . $eventId
+                . ' LIMIT 1'
             );
 
             if ($alreadyBound !== null && $alreadyBound !== false) {
@@ -1379,7 +1488,10 @@ class PackageInstaller
             }
 
             // Новая привязка / A new binding
-            $row = ['pluginid' => $pluginId, 'eventid' => $eventId];
+            $row = [
+                'pluginid'         => $pluginId,
+                $eventIdColumn     => $eventId,
+            ];
             if (in_array('priority', $eventColumns, true)) {
                 $row['priority'] = 0;
             }
@@ -1393,13 +1505,23 @@ class PackageInstaller
                 $values[] = $this->quoteSqlValue($value);
             }
 
-            $sql = 'INSERT INTO ' . $eventsTable . ' (' . implode(', ', $names) . ') VALUES (' . implode(', ', $values) . ')';
+            $sql = 'INSERT INTO ' . $eventsTable
+                . ' (' . implode(', ', $names) . ') VALUES (' . implode(', ', $values) . ')';
 
             if ($this->execRaw($sql)) {
                 $bound[] = $event;
-            } else {
-                $this->warn('Событие не привязано / The event was not bound: ' . $event . ' — ' . $this->dbError());
+                continue;
             }
+
+            // Дубль мог появиться между проверкой и вставкой — это не ошибка
+            // A duplicate could appear between the check and the insert — not an error
+            $errorText = $this->dbError();
+            if (stripos($errorText, 'Duplicate entry') !== false) {
+                $bound[] = $event;
+                continue;
+            }
+
+            $this->warn('Событие не привязано / The event was not bound: ' . $event . ' — ' . $errorText);
         }
 
         return $bound;
@@ -1579,9 +1701,6 @@ class PackageInstaller
     /**
      * Колонки таблицы по фактической схеме / The table columns from the actual schema.
      *
-     * Пустой массив означает, что таблицы нет или схему прочитать нельзя.
-     * An empty array means the table is missing or its schema is unreadable.
-     *
      * @param  string $tableName Имя таблицы без префикса / The table name without the prefix
      * @return array<int, string>
      */
@@ -1600,7 +1719,6 @@ class PackageInstaller
         $columns = [];
 
         if ($table !== '') {
-            // SHOW COLUMNS работает и с префиксом базы / SHOW COLUMNS works with a database prefix too
             $result = @$this->modx->db->query('SHOW COLUMNS FROM ' . $table);
             if (is_array($result) || is_object($result)) {
                 while ($row = $this->modx->db->getRow($result)) {
