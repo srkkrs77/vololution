@@ -18,19 +18,23 @@
  *    пакета, прежний режим восстанавливается в finally;
  *    SET SESSION sql_mode='' runs on the same connection before the first
  *    package SQL statement and the previous mode is restored in finally;
- *  - элементы пишутся в site_snippets, site_plugins, site_modules,
- *    site_htmlsnippets с созданием или обновлением по имени;
- *    elements are written into site_snippets, site_plugins, site_modules and
- *    site_htmlsnippets, created or updated by name;
- *  - код элемента извлекается из дескриптора с устойчивостью к BOM, пустым
- *    строкам, маркеру без «//» и отсутствию блока PHPDoc;
- *    the element code is extracted from a descriptor tolerating a BOM, blank
- *    lines, a marker without "//" and a missing PHPDoc block;
+ *  - имена таблиц строго по ядру Evolution CMS 1.4;
+ *    the table names follow the Evolution CMS 1.4 core exactly;
  *  - после успешной установки вызывается $modx->clearCache('full').
  *    $modx->clearCache('full') is called after a successful installation.
  *
+ * Имена таблиц ядра Evolution CMS 1.4 (проверено по install/setup.sql):
+ * Evolution CMS 1.4 core table names (verified against install/setup.sql):
+ *  categories            ← категории элементов (НЕ site_categories)
+ *  site_snippets         ← сниппеты / snippets
+ *  site_plugins          ← плагины / plugins
+ *  site_modules          ← модули / modules
+ *  site_htmlsnippets     ← чанки / chunks
+ *  site_system_events    ← события / events
+ *  site_plugin_events    ← привязка плагинов к событиям / plugin-event bindings
+ *
  * @package  Vololution\Store
- * @version  2.0.1
+ * @version  2.0.2
  */
 
 declare(strict_types=1);
@@ -58,7 +62,12 @@ class PackageInstaller
     // Константы / Constants
     // -----------------------------------------------------------------------
 
-    /** Карта типов элементов на таблицы БД / Element type to DB table map */
+    /**
+     * Карта типов элементов на таблицы БД / Element type to DB table map.
+     *
+     * Имена строго по ядру Evolution CMS 1.4.
+     * The names follow the Evolution CMS 1.4 core exactly.
+     */
     private const ELEMENT_TABLES = [
         'snippet' => 'site_snippets',
         'plugin'  => 'site_plugins',
@@ -73,6 +82,24 @@ class PackageInstaller
         'module'  => 'modulecode',
         'chunk'   => 'snippet',
     ];
+
+    /**
+     * Таблицы категорий в порядке предпочтения / The category tables in preference order.
+     *
+     * В Evolution CMS 1.4 таблица называется `categories`.
+     * `site_categories` оставлена вторым кандидатом только для совместимости
+     * с нестандартными сборками: если основной таблицы нет, берётся она.
+     * In Evolution CMS 1.4 the table is named `categories`.
+     * `site_categories` stays as a second candidate only for compatibility with
+     * non-standard builds: when the primary table is missing it is used instead.
+     */
+    private const CATEGORY_TABLES = ['categories', 'site_categories'];
+
+    /** Таблица событий / The events table */
+    private const EVENTS_TABLE = 'site_system_events';
+
+    /** Таблица привязки событий к плагинам / The plugin-event binding table */
+    private const PLUGIN_EVENTS_TABLE = 'site_plugin_events';
 
     /** Максимальное число выполняемых SQL-инструкций на файл / Maximum SQL statements per file */
     private const MAX_SQL_STATEMENTS = 5000;
@@ -110,6 +137,9 @@ class PackageInstaller
      */
     private array $columnsCache = [];
 
+    /** Найденная таблица категорий или null, пока не определена / The resolved category table or null */
+    private ?string $categoryTableCache = null;
+
     // -----------------------------------------------------------------------
     // Конструктор / Constructor
     // -----------------------------------------------------------------------
@@ -132,13 +162,6 @@ class PackageInstaller
 
     /**
      * Установить пакет из каталога / Install a package from the catalog.
-     *
-     * Адрес архива берётся из catalog_url() либо собирается из поля file
-     * через base_url. Версия и контрольная сумма берутся только из записи
-     * каталога — данные формы игнорируются.
-     * The archive address comes from catalog_url() or is built from the file
-     * field via base_url. The version and checksum come from the catalog entry
-     * only — form data is ignored.
      *
      * @param  array<string, mixed> $entry   Запись каталога / The catalog entry
      * @param  array<string, mixed> $options Опции: overwrite, reinstall / Options: overwrite, reinstall
@@ -260,9 +283,6 @@ class PackageInstaller
     /**
      * Адрес архива из записи каталога / The archive URL from a catalog entry.
      *
-     * Поддерживаются оба имени поля: file (каталог) и archive_url (совместимость).
-     * Both field names are supported: file (the catalog) and archive_url (compat).
-     *
      * @param  array<string, mixed> $entry Запись каталога / The catalog entry
      * @return string Пустая строка, если адрес не задан / An empty string when no address is set
      */
@@ -308,20 +328,6 @@ class PackageInstaller
 
     /**
      * Установить пакет из ZIP-файла / Install a package from a ZIP file.
-     *
-     * Порядок шагов / The step order:
-     *  1. проверка архива и структуры;
-     *     archive and layout validation;
-     *  2. распаковка во временный каталог;
-     *     extraction into a temporary directory;
-     *  3. копирование assets/ в корень сайта (с резервом перезаписанного);
-     *     copying assets/ into the site root (with a backup of overwritten files);
-     *  4. выполнение SQL пакета после SET SESSION sql_mode='';
-     *     running the package SQL after SET SESSION sql_mode='';
-     *  5. установка элементов из дескрипторов и привязка событий;
-     *     installing the descriptor elements and binding events;
-     *  6. очистка кэша CMS;
-     *     purging the CMS cache.
      *
      * @param  string               $zipPath  Путь к ZIP / Path to the ZIP
      * @param  array<string, mixed> $identity Заранее известная идентичность / A pre-known identity
@@ -661,11 +667,6 @@ class PackageInstaller
     /**
      * Выполнить все SQL-файлы пакета / Execute every package SQL file.
      *
-     * Обязательный сброс sql_mode выполняется на том же соединении до первой
-     * инструкции пакета; исходный режим восстанавливается в finally.
-     * The mandatory sql_mode reset runs on the same connection before the first
-     * package statement; the original mode is restored in finally.
-     *
      * @param  PackageArchive $archive   Разобранный архив / The opened archive
      * @param  string         $packageId Идентификатор пакета / The package identifier
      * @return array<string, mixed>
@@ -686,9 +687,9 @@ class PackageInstaller
         }
 
         // Прежний режим и флаг применения / The previous mode and the applied flag
-        $previousMode       = $this->currentSqlMode();
-        $stats['sql_mode']  = $previousMode ?? '';
-        $applied            = false;
+        $previousMode      = $this->currentSqlMode();
+        $stats['sql_mode'] = $previousMode ?? '';
+        $applied           = false;
 
         try {
             // Сброс строгого режима MySQL 8.x / Resetting the strict MySQL 8.x mode
@@ -771,11 +772,6 @@ class PackageInstaller
 
     /**
      * Разбить SQL-скрипт на инструкции / Split a SQL script into statements.
-     *
-     * Учитываются кавычки, экранирование и комментарии; `DELIMITER` не
-     * поддерживается намеренно (пакеты VoloLution / Evo его не используют).
-     * Quotes, escaping and comments are honoured; `DELIMITER` is intentionally
-     * unsupported (VoloLution / Evo packages do not use it).
      *
      * @param  string $sql Тело SQL-файла / The SQL file body
      * @return array<int, string>
@@ -888,11 +884,6 @@ class PackageInstaller
 
     /**
      * Установить элементы из дескрипторов .tpl / Install the .tpl descriptor elements.
-     *
-     * Поддерживаются сниппеты, плагины, модули и чанки. Для плагинов
-     * дополнительно выполняется привязка событий из `@internal @events`.
-     * Snippets, plugins, modules and chunks are supported. For plugins the
-     * events from `@internal @events` are bound additionally.
      *
      * @param  PackageArchive $archive   Разобранный архив / The opened archive
      * @param  string         $packageId Идентификатор пакета / The package identifier
@@ -1012,11 +1003,6 @@ class PackageInstaller
     /**
      * Извлечь код элемента из дескриптора / Extract the element code from a descriptor.
      *
-     * Снимается BOM, ведущие пустые строки и маркер `//<?php`; остальное —
-     * код элемента. Блок PHPDoc остаётся частью кода: Evo хранит его как есть.
-     * A BOM, leading blank lines and the `//<?php` marker are stripped; the rest
-     * is the element code. The PHPDoc block stays part of the code as Evo keeps it.
-     *
      * @param  string $content Содержимое .tpl / The .tpl content
      * @param  string $marker  Маркер начала / The start marker
      * @return string
@@ -1094,13 +1080,6 @@ class PackageInstaller
     /**
      * Создать или обновить элемент / Create or update an element.
      *
-     * Запись выполняется по имени: так работает и первая установка,
-     * и переустановка. Состав колонок определяется по фактической схеме
-     * таблицы, поэтому пакет не ломается на отличающихся сборках.
-     * The write is keyed by name: this covers both the first installation and
-     * a reinstall. The column set is derived from the actual table schema, so a
-     * package does not break on differing builds.
-     *
      * @param  string               $type       Тип элемента / The element type
      * @param  array<string, mixed> $descriptor Разобранный дескриптор / The parsed descriptor
      * @param  string               $code       Код элемента / The element code
@@ -1130,7 +1109,7 @@ class PackageInstaller
         ];
         $data[$codeColumn] = $code;
 
-        // Категория менеджера: id из site_categories / The manager category: an id from site_categories
+        // Категория менеджера: id из таблицы categories / The manager category: an id from the categories table
         $managerCategory = (string) ($descriptor['manager_category'] ?? '');
         if ($managerCategory !== '') {
             $categoryId = $this->ensureCategory($managerCategory);
@@ -1153,7 +1132,8 @@ class PackageInstaller
         // Оставляем только реально существующие колонки / Keep only the columns that really exist
         $columns = $this->tableColumns($tableName);
         if ($columns === []) {
-            $this->warn('Не удалось прочитать схему таблицы / Cannot read the table schema: ' . $tableName);
+            $this->warn('Таблица элемента не найдена или недоступна / '
+                . 'The element table is missing or unavailable: ' . $tableName);
             return ['action' => 'skipped', 'id' => 0];
         }
 
@@ -1205,6 +1185,42 @@ class PackageInstaller
     }
 
     /**
+     * Имя таблицы категорий / The category table name.
+     *
+     * В Evolution CMS 1.4 это `categories`. Метод определяет фактическое имя
+     * по схеме и кэширует его на время установки.
+     * In Evolution CMS 1.4 the table is `categories`. The method resolves the
+     * actual name from the schema and caches it for the installation run.
+     *
+     * @return string Имя таблицы без префикса или пустая строка / The unprefixed table name or an empty string
+     */
+    private function categoryTableName(): string
+    {
+        // Повторное определение не нужно / A second resolution is unnecessary
+        if ($this->categoryTableCache !== null) {
+            return $this->categoryTableCache;
+        }
+
+        $this->categoryTableCache = '';
+
+        foreach (self::CATEGORY_TABLES as $candidate) {
+            if ($this->tableColumns($candidate) !== []) {
+                $this->categoryTableCache = $candidate;
+                break;
+            }
+        }
+
+        if ($this->categoryTableCache === '') {
+            $this->warn('Таблица категорий не найдена / The category table was not found: categories');
+        } elseif ($this->categoryTableCache !== self::CATEGORY_TABLES[0]) {
+            $this->warn('Используется нестандартная таблица категорий / '
+                . 'A non-standard category table is used: ' . $this->categoryTableCache);
+        }
+
+        return $this->categoryTableCache;
+    }
+
+    /**
      * Получить id категории по имени, создав её при необходимости / Get a category id by name, creating it when needed.
      *
      * @param  string $name Имя категории / The category name
@@ -1217,8 +1233,19 @@ class PackageInstaller
             return 0;
         }
 
-        $table = $this->table('site_categories');
-        if ($table === '') {
+        // Фактическое имя таблицы категорий / The actual category table name
+        $tableName = $this->categoryTableName();
+        if ($tableName === '') {
+            return 0;
+        }
+
+        $table   = $this->table($tableName);
+        $columns = $this->tableColumns($tableName);
+
+        // Колонки обязательны: id и category / Both columns are mandatory: id and category
+        if (!in_array('id', $columns, true) || !in_array('category', $columns, true)) {
+            $this->warn('Схема таблицы категорий не соответствует ядру / '
+                . 'The category table schema does not match the core: ' . $tableName);
             return 0;
         }
 
@@ -1231,9 +1258,23 @@ class PackageInstaller
             return $existing;
         }
 
-        // Новая категория / A new category
-        if (!$this->execRaw('INSERT INTO ' . $table . ' (category) VALUES (' . $this->quote($name) . ')')) {
-            $this->warn('Категория не создана / The category was not created: ' . $name);
+        // Новая категория: заполняем только существующие колонки / A new category: only existing columns are filled
+        $insertColumns = ['category' => $name];
+        if (in_array('rank', $columns, true)) {
+            $insertColumns['rank'] = 0;
+        }
+
+        $names  = [];
+        $values = [];
+        foreach ($insertColumns as $column => $value) {
+            $names[]  = '`' . $column . '`';
+            $values[] = $this->quoteSqlValue($value);
+        }
+
+        $sql = 'INSERT INTO ' . $table . ' (' . implode(', ', $names) . ') VALUES (' . implode(', ', $values) . ')';
+
+        if (!$this->execRaw($sql)) {
+            $this->warn('Категория не создана / The category was not created: ' . $name . ' — ' . $this->dbError());
             return 0;
         }
 
@@ -1267,6 +1308,9 @@ class PackageInstaller
     /**
      * Привязать события к плагину / Bind events to a plugin.
      *
+     * Таблицы: site_plugin_events и site_system_events — как в ядре Evo 1.4.
+     * Tables: site_plugin_events and site_system_events — as in the Evo 1.4 core.
+     *
      * @param  int                $pluginId Идентификатор плагина / The plugin id
      * @param  array<int, string> $events   Имена событий / Event names
      * @return array<int, string>            Привязанные события / The bound events
@@ -1275,8 +1319,8 @@ class PackageInstaller
     {
         $bound = [];
 
-        $eventsTable = $this->table('site_plugin_events');
-        $systemTable = $this->table('site_system_events');
+        $eventsTable = $this->table(self::PLUGIN_EVENTS_TABLE);
+        $systemTable = $this->table(self::EVENTS_TABLE);
 
         if ($eventsTable === '' || $systemTable === '') {
             $this->warn('Таблицы событий недоступны, привязка пропущена. / '
@@ -1284,8 +1328,8 @@ class PackageInstaller
             return $bound;
         }
 
-        $eventColumns  = $this->tableColumns('site_plugin_events');
-        $systemColumns = $this->tableColumns('site_system_events');
+        $eventColumns  = $this->tableColumns(self::PLUGIN_EVENTS_TABLE);
+        $systemColumns = $this->tableColumns(self::EVENTS_TABLE);
 
         if ($eventColumns === [] || $systemColumns === []) {
             $this->warn('Схема таблиц событий недоступна, привязка пропущена. / '
@@ -1368,7 +1412,7 @@ class PackageInstaller
     /**
      * Полное имя таблицы с префиксом / The full table name with the prefix.
      *
-     * @param  string $name Имя таблицы / The table name
+     * @param  string $name Имя таблицы без префикса / The table name without the prefix
      * @return string       Пустая строка, если имя не задано / An empty string when the name is empty
      */
     private function table(string $name): string
@@ -1378,9 +1422,14 @@ class PackageInstaller
             return '';
         }
 
-        // getFullTableName добавляет префикс и обратные кавычки не нужны
-        // getFullTableName adds the prefix, backticks are not required
-        return (string) $this->modx->getFullTableName($name);
+        // Штатный метод ядра: добавляет префикс и, при необходимости, имя базы
+        // The native core method: appends the prefix and, when needed, the database name
+        $full = $this->modx->getFullTableName($name);
+        if (!is_string($full)) {
+            return '';
+        }
+
+        return trim($full);
     }
 
     /**
@@ -1454,8 +1503,7 @@ class PackageInstaller
      */
     private function quote(string $value): string
     {
-        // Штатный escape DBAPI Evo: escape() возвращает уже готовую строку
-        // The native Evo DBAPI escape: escape() returns the string ready to be quoted
+        // Штатный escape DBAPI Evo / The native Evo DBAPI escape
         if (method_exists($this->modx->db, 'escape')) {
             /** @var mixed $escaped */
             $escaped = $this->modx->db->escape($value);
@@ -1531,6 +1579,9 @@ class PackageInstaller
     /**
      * Колонки таблицы по фактической схеме / The table columns from the actual schema.
      *
+     * Пустой массив означает, что таблицы нет или схему прочитать нельзя.
+     * An empty array means the table is missing or its schema is unreadable.
+     *
      * @param  string $tableName Имя таблицы без префикса / The table name without the prefix
      * @return array<int, string>
      */
@@ -1541,18 +1592,21 @@ class PackageInstaller
             return [];
         }
 
-        if (isset($this->columnsCache[$key])) {
+        if (array_key_exists($key, $this->columnsCache)) {
             return $this->columnsCache[$key];
         }
 
         $table   = $this->table($tableName);
         $columns = [];
 
-        $result = $this->modx->db->query('SHOW COLUMNS FROM ' . $table);
-        if ($result !== false && $result !== null) {
-            while ($row = $this->modx->db->getRow($result)) {
-                if (is_array($row) && isset($row['Field'])) {
-                    $columns[] = (string) $row['Field'];
+        if ($table !== '') {
+            // SHOW COLUMNS работает и с префиксом базы / SHOW COLUMNS works with a database prefix too
+            $result = @$this->modx->db->query('SHOW COLUMNS FROM ' . $table);
+            if (is_array($result) || is_object($result)) {
+                while ($row = $this->modx->db->getRow($result)) {
+                    if (is_array($row) && isset($row['Field'])) {
+                        $columns[] = (string) $row['Field'];
+                    }
                 }
             }
         }
@@ -1568,11 +1622,6 @@ class PackageInstaller
 
     /**
      * Очистить кэш CMS / Purge the CMS cache.
-     *
-     * Обязательный шаг после успешной установки или обновления: обновляет
-     * siteCache.idx.php, сниппеты, плагины и настройки.
-     * A mandatory step after a successful install or update: refreshes
-     * siteCache.idx.php, snippets, plugins and settings.
      *
      * @return void
      */
