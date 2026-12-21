@@ -16,8 +16,19 @@
  * The module is self-contained: classes are autoloaded from assets/modules/store/src/
  * (namespace Vololution\Store\), with no Composer and no root src/.
  *
+ * Автоопределение ранее установленных дополнений:
+ * Auto-detection of previously installed extras:
+ *  если пакет из каталога отсутствует в реестре, модуль ищет его элемент
+ *  в site_snippets, site_plugins, site_modules и, найдя, записывает версию
+ *  в реестр с source = detected. Так сайт, где дополнения стояли до появления
+ *  нового Store, сразу получает корректные бейджи.
+ *  when a catalog package is absent from the registry, the module looks for its
+ *  element in site_snippets, site_plugins, site_modules and, once found, records
+ *  the version with source = detected. A site where the extras were installed
+ *  before the new Store therefore gets correct badges at once.
+ *
  * @package  Vololution\Store
- * @version  2.0.2
+ * @version  2.0.3
  */
 
 declare(strict_types=1);
@@ -378,6 +389,235 @@ if (!function_exists('voloStoreLocalize')) {
     }
 }
 
+// ---------------------------------------------------------------------------
+// Автоопределение установленных дополнений / Auto-detecting installed extras
+// ---------------------------------------------------------------------------
+if (!function_exists('voloStoreExtractVersion')) {
+    /**
+     * Извлечь версию из описания элемента / Extract a version from an element description.
+     *
+     * Поддерживаются форматы:
+     * The supported formats:
+     *   <strong>1.4.0</strong>
+     *   @version 1.4.0
+     *   1.4.0 (в первых 200 символах, если других подсказок нет)
+     *   1.4.0 (inside the first 200 characters when there is no other hint)
+     *
+     * @param  string $text Описание или заголовок / The description or header
+     * @return string       Версия или пустая строка / The version or an empty string
+     */
+    function voloStoreExtractVersion(string $text): string
+    {
+        $text = trim($text);
+        if ($text === '') {
+            return '';
+        }
+
+        // Основной формат дескрипторов Evo: <strong>1.4.0</strong>
+        // The main Evo descriptor format: <strong>1.4.0</strong>
+        if (preg_match('#<strong>\s*v?([0-9][0-9A-Za-z.\-]*)\s*</strong>#i', $text, $matches) === 1) {
+            return trim((string) $matches[1], " \t.");
+        }
+
+        // Формат аннотации: @version 1.4.0 / The annotation format: @version 1.4.0
+        if (preg_match('/@version\s+v?([0-9][0-9A-Za-z.\-]*)/i', $text, $matches) === 1) {
+            return trim((string) $matches[1], " \t.");
+        }
+
+        // Резерв: первое число вида 1.4 или 1.4.0 в начале описания
+        // Fallback: the first number like 1.4 or 1.4.0 at the start of the description
+        $head = substr($text, 0, 200);
+        if (preg_match('/(?:^|[\s(\[])(\d+\.\d+(?:\.\d+){0,2})(?=[\s)\],;]|$)/', $head, $matches) === 1) {
+            return trim((string) $matches[1], " \t.");
+        }
+
+        return '';
+    }
+}
+
+if (!function_exists('voloStoreFindElement')) {
+    /**
+     * Найти элемент в таблицах ядра по возможным именам / Find an element in the core tables by possible names.
+     *
+     * Проверяются site_snippets, site_plugins, site_modules — в них лежат
+     * сниппеты, плагины и модули Evolution CMS.
+     * The tables site_snippets, site_plugins and site_modules are checked; they
+     * hold the Evolution CMS snippets, plugins and modules.
+     *
+     * @param  object             $modx       Контекст MODX / The MODX context
+     * @param  array<int, string> $names      Возможные имена элемента / The possible element names
+     * @param  array<int, string> $tables     Таблицы для проверки / The tables to check
+     * @return array<string, mixed>|null      Данные найденного элемента или null / The found element data or null
+     */
+    function voloStoreFindElement(object $modx, array $names, array $tables): ?array
+    {
+        // Имена без пустых значений и дублей / Names without empty values and duplicates
+        $candidates = [];
+        foreach ($names as $name) {
+            $name = trim((string) $name);
+            if ($name !== '') {
+                $candidates[strtolower($name)] = $name;
+            }
+        }
+
+        if ($candidates === [] || $tables === []) {
+            return null;
+        }
+
+        $db = $modx->db ?? null;
+        if (!is_object($db)) {
+            return null;
+        }
+
+        // Список для SQL IN / The list for the SQL IN clause
+        $quoted = [];
+        foreach ($candidates as $name) {
+            $escaped  = method_exists($db, 'escape') ? (string) $db->escape($name) : $name;
+            $escaped  = trim($escaped, "'");
+            $quoted[] = "'" . $escaped . "'";
+        }
+
+        $quotedList = implode(', ', $quoted);
+
+        foreach ($tables as $tableName) {
+            $table = (string) $modx->getFullTableName($tableName);
+            if ($table === '') {
+                continue;
+            }
+
+            // Ищем по имени; колонки description у модулей и сниппетов есть всегда
+            // The lookup is by name; the description column always exists for modules and snippets
+            $sql = 'SELECT name, description FROM ' . $table
+                . ' WHERE name IN (' . $quotedList . ') LIMIT 1';
+
+            try {
+                $result = $db->query($sql);
+            } catch (\Throwable $error) {
+                // Таблицы может не быть в нестандартной сборке / The table may be missing in a non-standard build
+                continue;
+            }
+
+            if ($result === false || $result === null) {
+                continue;
+            }
+
+            $row = $db->getRow($result);
+            if (!is_array($row) || $row === []) {
+                continue;
+            }
+
+            return [
+                'table'       => $tableName,
+                'name'        => (string) ($row['name'] ?? ''),
+                'description' => (string) ($row['description'] ?? ''),
+            ];
+        }
+
+        return null;
+    }
+}
+
+if (!function_exists('voloStoreSyncInstalled')) {
+    /**
+     * Синхронизировать реестр с фактически установленными элементами / Sync the registry with the elements really present.
+     *
+     * Однократная операция: для каждого пакета каталога, отсутствующего в реестре,
+     * проверяется наличие элемента в БД. Найденные записи добавляются с
+     * source = detected, версия берётся из описания либо из каталога.
+     * A one-off operation: every catalog package missing from the registry is
+     * checked against the DB. Found entries are added with source = detected;
+     * the version comes from the description or from the catalog.
+     *
+     * @param  object                           $modx     Контекст MODX / The MODX context
+     * @param  object                           $registry Vololution\Store\InstalledRegistry
+     * @param  array<int, array<string, mixed>> $packages Пакеты каталога / Catalog packages
+     * @param  array<string, mixed>             $detect   Настройки определения / Detection settings
+     * @return array<string, mixed>                       Счётчики и найденные записи / Counters and detected entries
+     */
+    function voloStoreSyncInstalled(object $modx, object $registry, array $packages, array $detect): array
+    {
+        $stats = ['detected' => 0, 'checked' => 0, 'items' => [], 'saved' => false];
+
+        // Проверка включена? / Is the detection enabled?
+        if (empty($detect['enabled'])) {
+            return $stats;
+        }
+
+        // Таблицы для проверки / The tables to check
+        $tables = (array) ($detect['tables'] ?? ['site_snippets', 'site_plugins', 'site_modules']);
+        $tables = array_values(array_filter(array_map('strval', $tables)));
+
+        // Источник, который пишется в реестр / The source stored in the registry
+        $source = (string) ($detect['source'] ?? 'detected');
+
+        foreach ($packages as $package) {
+            if (!is_array($package)) {
+                continue;
+            }
+
+            // Идентификатор пакета / The package identifier
+            $id = (string) ($package['id'] ?? ($package['alias'] ?? ''));
+            if ($id === '') {
+                continue;
+            }
+
+            // Уже в реестре — пропускаем / Already in the registry — skip
+            if ($registry->has($id)) {
+                continue;
+            }
+
+            $stats['checked']++;
+
+            // Возможные имена элемента / The possible element names
+            $names = [
+                (string) ($package['name_in_modx'] ?? ''),
+                (string) ($package['name'] ?? ''),
+                (string) ($package['alias'] ?? ''),
+                $id,
+            ];
+
+            $found = voloStoreFindElement($modx, $names, $tables);
+            if ($found === null) {
+                continue;
+            }
+
+            // Версия из описания элемента / The version from the element description
+            $detectedVersion = voloStoreExtractVersion($found['description']);
+
+            // Версия не найдена — берём из каталога / No version found — take the catalog one
+            $catalogVersion = (string) ($package['version'] ?? '');
+            $version        = $detectedVersion !== '' ? $detectedVersion : $catalogVersion;
+
+            if ($version === '') {
+                continue;
+            }
+
+            // Запись в реестр / The registry entry
+            $registry->set($id, [
+                'version'      => $version,
+                'installed_at' => gmdate('c'),
+                'source'       => $source,
+            ]);
+
+            $stats['detected']++;
+            $stats['items'][] = [
+                'id'      => $id,
+                'name'    => $found['name'],
+                'table'   => $found['table'],
+                'version' => $version,
+                'source'  => $detectedVersion !== '' ? 'description' : 'catalog',
+            ];
+        }
+
+        // Сохраняем один раз, только если что-то нашли / Save once, only when something was found
+        if ($stats['detected'] > 0) {
+            $stats['saved'] = $registry->save();
+        }
+
+        return $stats;
+    }
+}
+
 if (!function_exists('voloStoreBuildRows')) {
     /**
      * Слить каталог с реестром установленных версий / Merge the catalog with the installed registry.
@@ -533,6 +773,7 @@ $storeLang += [
     'error_install'        => 'Ошибка установки / Installation error',
     'flash_installed'      => 'Пакет установлен / Package installed',
     'flash_refresh'        => 'Каталог обновлён / Catalog refreshed',
+    'flash_detected'       => 'Найдены ранее установленные дополнения / Previously installed extras were detected',
     'warning_registry'     => 'Не удалось сохранить реестр установленных версий / Failed to save the installed registry',
     'warning_registry_dir' => 'Каталог реестра недоступен на запись / The registry directory is not writable',
     'warning_cache'        => 'Ошибка очистки кэша CMS / CMS cache purge error',
@@ -555,6 +796,16 @@ $storeCatalog = new \Vololution\Store\Catalog($storeConfig);
 
 // Сообщения, отображаемые на странице / Messages rendered on the page
 $storeFlashes = [];
+
+// Настройки автоопределения установленных дополнений
+// The auto-detection settings for previously installed extras
+$storeDetect = (array) ($storeConfig['detect'] ?? []);
+$storeDetect += [
+    'enabled'      => true,
+    'tables'       => ['site_snippets', 'site_plugins', 'site_modules'],
+    'source'       => 'detected',
+    'scan_ttl'     => 3600,
+];
 
 // ---------------------------------------------------------------------------
 // Обработка POST / POST handling
@@ -600,6 +851,10 @@ if ((string) ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
                     voloStoreFlashAdd('success', (string) ($storeLang['flash_refresh'] ?? 'Catalog refreshed'));
                     $storeRedirectParams['done'] = 'refresh';
                 }
+
+                // После обновления каталога разрешаем повторное автоопределение
+                // A catalog refresh re-enables the auto-detection
+                unset($_SESSION['volo_store_scan_at']);
                 break;
 
             // -----------------------------------------------------------------
@@ -773,7 +1028,55 @@ $storeCatalogList = $storeCatalog->packages();
 // Предупреждение о работе из кэша / A warning when served from the cache
 $storeCatalogWarning = (string) ($storeCatalogMeta['warning'] ?? '');
 
-// Строки списка с учётом установленных версий / List rows considering the installed versions
+// ---------------------------------------------------------------------------
+// Автоопределение ранее установленных дополнений / Auto-detection of the extras installed earlier
+// ---------------------------------------------------------------------------
+// Сканирование выполняется не чаще, чем раз в scan_ttl секунд, и только
+// если в каталоге есть пакеты, отсутствующие в реестре.
+// The scan runs no more often than once per scan_ttl seconds and only when
+// the catalog holds packages that are missing from the registry.
+$storeDetectStats = ['detected' => 0, 'checked' => 0, 'items' => [], 'saved' => false];
+
+$storeScanAt = (int) ($_SESSION['volo_store_scan_at'] ?? 0);
+$storeScanTtl = max(0, (int) ($storeDetect['scan_ttl'] ?? 3600));
+$storeScanDue = !empty($storeDetect['enabled'])
+    && $storeCatalogList !== []
+    && ($storeScanTtl === 0 || (time() - $storeScanAt) >= $storeScanTtl);
+
+if ($storeScanDue) {
+    try {
+        $storeDetectStats = voloStoreSyncInstalled($modx, $storeRegistry, $storeCatalogList, $storeDetect);
+
+        // Метка времени: следующее сканирование не раньше TTL
+        // The timestamp: the next scan is not earlier than the TTL
+        $_SESSION['volo_store_scan_at'] = time();
+    } catch (\Throwable $storeDetectError) {
+        // Сбой автоопределения не должен ломать страницу / A detection failure must not break the page
+        if (!empty($storeConfig['log']['enabled'])) {
+            error_log('[VoloLution Store] detection failed: ' . $storeDetectError->getMessage());
+        }
+    }
+
+    // Реестр не сохранился — показываем причину / The registry was not saved — show the reason
+    if ($storeDetectStats['detected'] > 0 && empty($storeDetectStats['saved'])) {
+        $storeDetectReason = trim((string) $storeRegistry->getLastError());
+
+        $storeDetectMessage = (string) ($storeLang['warning_registry'] ?? 'Registry save failed');
+        if ($storeDetectReason !== '') {
+            $storeDetectMessage .= ': ' . $storeDetectReason;
+        }
+
+        voloStoreFlashAdd('warning', $storeDetectMessage);
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Строки списка / List rows
+// ---------------------------------------------------------------------------
+// Сборка выполняется ПОСЛЕ автоопределения, иначе найденные пакеты
+// остались бы со статусом «Не установлено».
+// The rows are built AFTER the auto-detection, otherwise the detected
+// packages would keep the "Not installed" status.
 $storeRows = voloStoreBuildRows($storeCatalogList, $storeRegistry, $storeUi, $storeLanguage);
 
 // Счётчики для интерфейса / Counters for the UI
@@ -787,6 +1090,15 @@ foreach ($storeRows as $storeRow) {
 
 // Flash-сообщения текущего запроса / Flash messages of the current request
 $storeFlashes = voloStoreFlashPull();
+
+// Сообщение об успешном автоопределении / A message about a successful auto-detection
+if ($storeDetectStats['detected'] > 0) {
+    $storeFlashes[] = [
+        'type' => 'info',
+        'text' => (string) ($storeLang['flash_detected'] ?? 'Previously installed extras were detected')
+            . ': ' . (int) $storeDetectStats['detected'],
+    ];
+}
 
 // Ошибки подготовки каталогов / Directory preparation errors
 if ($storeDirErrors !== []) {
@@ -815,7 +1127,7 @@ $storeInstalledAll = $storeRegistry->all();
 // Переменные, доступные в шаблоне: $modx, $storeConfig, $storeLang, $storeRows,
 // $storeCounters, $storeFlashes, $storeCatalogMeta, $storeCatalogWarning,
 // $storeModuleUrl, $storeModuleId, $storeInstalledAll, $storeUi,
-// $storeRegistryFile, $storeRegistryDirReady.
+// $storeRegistryFile, $storeRegistryDirReady, $storeDetectStats.
 // Variables available inside the template: the same list in English.
 $storeViewFile = rtrim((string) ($storePaths['views'] ?? ''), '/') . '/list.php';
 
