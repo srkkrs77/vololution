@@ -27,7 +27,7 @@ if (!defined('MODX_BASE_PATH')) {
 
 // Базовый путь сайта и путь модуля / Site base path and module path
 $base   = MODX_BASE_PATH;                       // В Evo всегда с завершающим слешем / In Evo it always ends with a slash
-$module = $base . 'assets/modules/store/';
+$module = $base . 'assets/modules/store_v2/';
 
 // ---------------------------------------------------------------------------
 // Источник каталога пакетов / Package catalog source.

@@ -22,11 +22,15 @@
  *    site_htmlsnippets с созданием или обновлением по имени;
  *    elements are written into site_snippets, site_plugins, site_modules and
  *    site_htmlsnippets, created or updated by name;
+ *  - код элемента извлекается из дескриптора с устойчивостью к BOM, пустым
+ *    строкам, маркеру без «//» и отсутствию блока PHPDoc;
+ *    the element code is extracted from a descriptor tolerating a BOM, blank
+ *    lines, a marker without "//" and a missing PHPDoc block;
  *  - после успешной установки вызывается $modx->clearCache('full').
  *    $modx->clearCache('full') is called after a successful installation.
  *
  * @package  Vololution\Store
- * @version  2.0.0
+ * @version  2.0.1
  */
 
 declare(strict_types=1);
@@ -72,6 +76,9 @@ class PackageInstaller
 
     /** Максимальное число выполняемых SQL-инструкций на файл / Maximum SQL statements per file */
     private const MAX_SQL_STATEMENTS = 5000;
+
+    /** BOM UTF-8 / The UTF-8 BOM */
+    private const BOM_UTF8 = "\xEF\xBB\xBF";
 
     // -----------------------------------------------------------------------
     // Состояние / State
@@ -126,10 +133,12 @@ class PackageInstaller
     /**
      * Установить пакет из каталога / Install a package from the catalog.
      *
-     * Адрес архива, версия и контрольная сумма берутся только из записи
+     * Адрес архива берётся из catalog_url() либо собирается из поля file
+     * через base_url. Версия и контрольная сумма берутся только из записи
      * каталога — данные формы игнорируются.
-     * The archive URL, version and checksum come from the catalog entry only —
-     * form data is ignored.
+     * The archive address comes from catalog_url() or is built from the file
+     * field via base_url. The version and checksum come from the catalog entry
+     * only — form data is ignored.
      *
      * @param  array<string, mixed> $entry   Запись каталога / The catalog entry
      * @param  array<string, mixed> $options Опции: overwrite, reinstall / Options: overwrite, reinstall
@@ -137,12 +146,15 @@ class PackageInstaller
      */
     public function installFromCatalog(array $entry, array $options = []): array
     {
+        $packageId = (string) ($entry['id'] ?? ($entry['alias'] ?? ''));
+
         // Адрес архива / The archive URL
-        $url = trim((string) ($entry['archive_url'] ?? ''));
+        $url = $this->catalogUrl($entry);
         if ($url === '') {
             throw StoreException::install(
-                'В каталоге не указан адрес архива пакета. / The catalog entry has no archive URL.',
-                ['package' => (string) ($entry['id'] ?? ''), 'stage' => 'catalog']
+                'В каталоге не указан адрес архива пакета (поле file). / '
+                . 'The catalog entry has no archive URL (the file field).',
+                ['package' => $packageId, 'stage' => 'catalog']
             );
         }
 
@@ -151,27 +163,27 @@ class PackageInstaller
 
         // Временный файл архива / The temporary archive file
         $tmpDir  = $this->ensureDir($this->tempDir());
-        $zipPath = $tmpDir . '/' . $this->safeFileName((string) ($entry['id'] ?? 'package')) . '.zip';
+        $zipPath = $tmpDir . '/' . $this->safeFileName($packageId !== '' ? $packageId : 'package') . '.zip';
 
         try {
             // Скачивание с проверкой размера / Download with a size check
             $this->download($url, $zipPath);
 
             // Проверка контрольной суммы, если она задана / Checksum verification when provided
-            if ($checksum !== '') {
+            if (preg_match('/^[a-f0-9]{64}$/', $checksum) === 1) {
                 $actual = hash_file('sha256', $zipPath);
                 if (!is_string($actual) || !hash_equals($checksum, strtolower($actual))) {
                     throw StoreException::install(
                         'Контрольная сумма архива не совпадает. / The archive checksum does not match.',
-                        ['package' => (string) ($entry['id'] ?? ''), 'stage' => 'download']
+                        ['package' => $packageId, 'stage' => 'download']
                     );
                 }
             }
 
             $identity = [
-                'id'      => (string) ($entry['id'] ?? ''),
+                'id'      => $packageId,
                 'version' => (string) ($entry['version'] ?? ''),
-                'name'    => (string) ($entry['name'] ?? ($entry['id'] ?? '')),
+                'name'    => (string) ($entry['name'] ?? ($entry['title'] ?? $packageId)),
                 'type'    => (string) ($entry['type'] ?? ''),
                 'source'  => 'catalog',
             ];
@@ -215,7 +227,7 @@ class PackageInstaller
 
         // Ограничение размера / The size limit
         $maxBytes = max(1024, (int) ($this->packageConfig['max_zip_bytes'] ?? 67108864));
-        $size = (int) ($file['size'] ?? @filesize($tmpName));
+        $size     = (int) ($file['size'] ?? @filesize($tmpName));
         if ($size > $maxBytes) {
             throw StoreException::install(
                 'Архив превышает допустимый размер. / The archive exceeds the allowed size.',
@@ -224,7 +236,7 @@ class PackageInstaller
         }
 
         // Переносим в рабочую папку модуля / Move it into the module working directory
-        $tmpDir = $this->ensureDir($this->tempDir());
+        $tmpDir  = $this->ensureDir($this->tempDir());
         $zipPath = $tmpDir . '/upload-' . bin2hex(random_bytes(8)) . '.zip';
 
         if (!@move_uploaded_file($tmpName, $zipPath)) {
@@ -243,6 +255,51 @@ class PackageInstaller
                 @unlink($zipPath);
             }
         }
+    }
+
+    /**
+     * Адрес архива из записи каталога / The archive URL from a catalog entry.
+     *
+     * Поддерживаются оба имени поля: file (каталог) и archive_url (совместимость).
+     * Both field names are supported: file (the catalog) and archive_url (compat).
+     *
+     * @param  array<string, mixed> $entry Запись каталога / The catalog entry
+     * @return string Пустая строка, если адрес не задан / An empty string when no address is set
+     */
+    private function catalogUrl(array $entry): string
+    {
+        // Прямые поля с готовым адресом / Direct fields holding a ready URL
+        foreach (['archive_url', 'url', 'download'] as $field) {
+            $value = trim((string) ($entry[$field] ?? ''));
+            if ($value !== '') {
+                return $value;
+            }
+        }
+
+        // Поле file: абсолютный адрес или имя архива / The file field: an absolute URL or a name
+        $file = trim((string) ($entry['file'] ?? ''));
+        if ($file === '') {
+            return '';
+        }
+
+        // Абсолютный адрес используем как есть / An absolute URL is used as is
+        if (preg_match('#^[a-z][a-z0-9+.\-]*://#i', $file) === 1) {
+            return $file;
+        }
+
+        // Собираем адрес из base_url каталога / Build the address from the catalog base_url
+        $baseUrl = trim((string) ($this->config['catalog']['archive_base_url'] ?? ''));
+        if ($baseUrl === '') {
+            return '';
+        }
+
+        // Кодируем сегменты пути, не трогая слеши / Encode the path segments while keeping the slashes
+        $segments = array_map(
+            static fn(string $segment): string => rawurlencode($segment),
+            explode('/', ltrim($file, '/'))
+        );
+
+        return rtrim($baseUrl, '/') . '/' . implode('/', $segments);
     }
 
     // -----------------------------------------------------------------------
@@ -274,7 +331,7 @@ class PackageInstaller
     private function installFromZip(string $zipPath, array $identity, array $options): array
     {
         $source    = (string) ($options['source'] ?? ($identity['source'] ?? 'catalog'));
-        $overwrite = array_key_exists('overwrite', $options) ? (bool) $options['overwrite'] : true;
+        $overwrite = array_key_exists('overwrite', $options) ? (bool) $options['overwrite'] : $this->canOverwrite();
         $reinstall = (bool) ($options['reinstall'] ?? false);
 
         // 1. Проверка архива / 1. Archive validation
@@ -282,24 +339,34 @@ class PackageInstaller
         $archive->open($zipPath);
 
         try {
-            // Идентичность: из каталога либо извлечённая из архива
-            // Identity: from the catalog or extracted from the archive itself
-            if ($identity === [] || (string) ($identity['id'] ?? '') === '') {
-                $identity = $archive->identity();
+            // Идентичность из архива дополняет данные каталога
+            // The identity from the archive complements the catalog data
+            $archiveIdentity = $archive->identity();
 
-                // Предупреждения разбора архива / Archive parsing warnings
-                foreach ((array) ($identity['warnings'] ?? []) as $identityWarning) {
-                    $this->warn((string) $identityWarning);
-                }
+            foreach ((array) ($archiveIdentity['warnings'] ?? []) as $identityWarning) {
+                $this->warn((string) $identityWarning);
+            }
+
+            $packageId = (string) ($identity['id'] ?? '');
+            if ($packageId === '') {
+                $packageId = (string) ($archiveIdentity['id'] ?? '');
+            }
+
+            // Версия: каталог важнее архива, но пустое значение недопустимо
+            // The version: the catalog wins over the archive, but an empty value is not allowed
+            $packageVersion = (string) ($identity['version'] ?? '');
+            if ($packageVersion === '') {
+                $packageVersion = (string) ($archiveIdentity['version'] ?? '');
+            }
+
+            $packageTitle = (string) ($identity['name'] ?? '');
+            if ($packageTitle === '') {
+                $packageTitle = (string) ($archiveIdentity['name'] ?? $packageId);
             }
 
             foreach ($archive->issues() as $archiveIssue) {
                 $this->warn((string) $archiveIssue);
             }
-
-            $packageId      = (string) ($identity['id'] ?? '');
-            $packageVersion = (string) ($identity['version'] ?? '');
-            $packageTitle   = (string) ($identity['name'] ?? $packageId);
 
             if ($packageId === '') {
                 throw StoreException::install(
@@ -309,8 +376,9 @@ class PackageInstaller
             }
 
             if ($packageVersion === '') {
-                $this->warn('Версия пакета не определена, реестр обновится пустым значением. / '
-                    . 'The package version is unknown, the registry entry will be empty.');
+                $this->warn('Версия пакета не определена, реестр обновится значением "unknown". / '
+                    . 'The package version is unknown, the registry entry will be "unknown".');
+                $packageVersion = 'unknown';
             }
 
             // Структура должна содержать assets/ или install/ / The layout must contain assets/ or install/
@@ -358,7 +426,7 @@ class PackageInstaller
                 'id'           => $packageId,
                 'version'      => $packageVersion,
                 'title'        => $packageTitle,
-                'type'         => (string) ($identity['type'] ?? ''),
+                'type'         => (string) ($identity['type'] ?? ($archiveIdentity['type'] ?? '')),
                 'source'       => $source,
                 'action'       => $action,
                 'installed_at' => gmdate('c'),
@@ -388,7 +456,7 @@ class PackageInstaller
     {
         // Разрешены только настроенные схемы, по умолчанию https
         // Only the configured schemes are allowed, https by default
-        $parts = @parse_url($url);
+        $parts   = @parse_url($url);
         $allowed = array_map(
             'strtolower',
             (array) ($this->config['catalog']['allowed_schemes'] ?? ['https'])
@@ -489,7 +557,7 @@ class PackageInstaller
     /**
      * Рекурсивно скопировать каталог / Recursively copy a directory.
      *
-     * @param  string $source Исходный каталог / The source directory
+     * @param  string $source   Исходный каталог / The source directory
      * @param  string $destRoot Корень назначения / The destination root
      * @return array<string, int> written, skipped, backed_up, bytes
      */
@@ -497,7 +565,7 @@ class PackageInstaller
     {
         $stats = ['written' => 0, 'skipped' => 0, 'backed_up' => 0, 'bytes' => 0];
 
-        $source = rtrim($source, '/');
+        $source   = rtrim($source, '/');
         $destRoot = rtrim($destRoot, '/');
         if (!is_dir($source) || $destRoot === '') {
             return $stats;
@@ -553,7 +621,7 @@ class PackageInstaller
                 }
 
                 // Резервная копия перед перезаписью / A backup copy before overwriting
-                $backupFile = $backupBase . '/' . $relative;
+                $backupFile   = $backupBase . '/' . $relative;
                 $backupParent = dirname($backupFile);
                 if (!is_dir($backupParent)) {
                     @mkdir($backupParent, 0755, true);
@@ -618,9 +686,9 @@ class PackageInstaller
         }
 
         // Прежний режим и флаг применения / The previous mode and the applied flag
-        $previousMode = $this->currentSqlMode();
-        $stats['sql_mode'] = $previousMode ?? '';
-        $applied = false;
+        $previousMode       = $this->currentSqlMode();
+        $stats['sql_mode']  = $previousMode ?? '';
+        $applied            = false;
 
         try {
             // Сброс строгого режима MySQL 8.x / Resetting the strict MySQL 8.x mode
@@ -671,7 +739,7 @@ class PackageInstaller
             if ($applied
                 && (bool) ($this->installConfig['restore_sql_mode'] ?? true)
                 && $previousMode !== null) {
-                $restored = $this->execRaw('SET SESSION sql_mode=' . $this->quote($previousMode));
+                $restored          = $this->execRaw('SET SESSION sql_mode=' . $this->quote($previousMode));
                 $stats['restored'] = $restored;
 
                 if (!$restored) {
@@ -718,9 +786,9 @@ class PackageInstaller
         $buffer     = '';
         $length     = strlen($sql);
 
-        $inSingle  = false;
-        $inDouble  = false;
-        $inBacktick = false;
+        $inSingle       = false;
+        $inDouble       = false;
+        $inBacktick     = false;
         $inLineComment  = false;
         $inBlockComment = false;
 
@@ -843,15 +911,23 @@ class PackageInstaller
 
         $descriptors = $archive->descriptors();
         if ($descriptors === []) {
+            $this->warn('В пакете нет дескрипторов элементов для установки. / '
+                . 'The package has no element descriptors to install.');
             return $stats;
         }
 
         $marker = (string) ($this->packageConfig['descriptor_marker'] ?? '//<?php');
 
         foreach ($descriptors as $descriptor) {
-            $type = strtolower((string) ($descriptor['type'] ?? ''));
             $name = (string) ($descriptor['id'] ?? '');
             $file = (string) ($descriptor['file'] ?? '');
+
+            // Тип определяем по дескриптору, при пустом значении — по пути
+            // The type comes from the descriptor; when empty, from the path
+            $type = strtolower((string) ($descriptor['type'] ?? ''));
+            if ($type === '') {
+                $type = $this->typeFromDescriptorPath($file);
+            }
 
             // Неизвестный тип пропускаем с предупреждением / An unknown type is skipped with a warning
             if (!isset(self::ELEMENT_TABLES[$type])) {
@@ -871,8 +947,7 @@ class PackageInstaller
                 continue;
             }
 
-            // Код элемента: содержимое дескриптора без маркера
-            // The element code: the descriptor content without the marker
+            // Содержимое дескриптора / The descriptor content
             $content = $archive->readEntry($file, 4 * 1024 * 1024);
             if ($content === null) {
                 $this->warn('Дескриптор не прочитан / The descriptor could not be read: ' . $file);
@@ -880,10 +955,11 @@ class PackageInstaller
                 continue;
             }
 
+            // Код элемента без маркера и BOM / The element code without the marker and BOM
             $code = $this->elementCode($content, $marker);
 
             // Установка элемента / Installing the element
-            $result = $this->upsertElement($type, $descriptor, $code);
+            $result = $this->upsertElement($type, $descriptor, $code, $content);
 
             if ($result['action'] === 'created') {
                 $stats['created']++;
@@ -904,22 +980,42 @@ class PackageInstaller
             if ($type === 'plugin' && $result['id'] > 0) {
                 $events = $this->descriptorEvents($content);
                 if ($events !== []) {
-                    $bound = $this->bindPluginEvents($result['id'], $events);
+                    $bound             = $this->bindPluginEvents($result['id'], $events);
                     $stats['events'][] = ['plugin' => $name, 'plugin_id' => $result['id'], 'events' => $bound];
                 }
             }
-        }
-
-        if ($stats['created'] === 0 && $stats['updated'] === 0 && $stats['items'] === []) {
-            $this->warn('В пакете нет дескрипторов элементов для установки. / '
-                . 'The package has no element descriptors to install.');
         }
 
         return $stats;
     }
 
     /**
+     * Определить тип элемента по пути дескриптора / Determine the element type from the descriptor path.
+     *
+     * @param  string $file Путь дескриптора / The descriptor path
+     * @return string
+     */
+    private function typeFromDescriptorPath(string $file): string
+    {
+        $lower = strtolower($file);
+
+        foreach (array_keys(self::ELEMENT_TABLES) as $candidate) {
+            // Каталоги в пакетах во множественном числе / The package directories are plural
+            if (str_contains($lower, '/' . $candidate . 's/')) {
+                return $candidate;
+            }
+        }
+
+        return '';
+    }
+
+    /**
      * Извлечь код элемента из дескриптора / Extract the element code from a descriptor.
+     *
+     * Снимается BOM, ведущие пустые строки и маркер `//<?php`; остальное —
+     * код элемента. Блок PHPDoc остаётся частью кода: Evo хранит его как есть.
+     * A BOM, leading blank lines and the `//<?php` marker are stripped; the rest
+     * is the element code. The PHPDoc block stays part of the code as Evo keeps it.
      *
      * @param  string $content Содержимое .tpl / The .tpl content
      * @param  string $marker  Маркер начала / The start marker
@@ -927,15 +1023,22 @@ class PackageInstaller
      */
     private function elementCode(string $content, string $marker): string
     {
-        // BOM удаляем / Strip a BOM
-        if (str_starts_with($content, "\xEF\xBB\xBF")) {
-            $content = substr($content, 3);
+        // BOM удаляем, в том числе двойной / Strip a BOM, including a doubled one
+        while (str_starts_with($content, self::BOM_UTF8)) {
+            $content = substr($content, strlen(self::BOM_UTF8));
         }
 
-        // Маркер начала — это первая строка дескриптора / The start marker is the first descriptor line
+        // Ведущие пустые строки и пробелы / Leading blank lines and spaces
+        $content = ltrim($content, " \t\r\n");
+
+        // Маркер начала — первая строка дескриптора / The start marker is the first descriptor line
         if (str_starts_with($content, $marker)) {
             $content = substr($content, strlen($marker));
-            $content = ltrim($content, "\r\n");
+            $content = ltrim($content, " \t\r\n");
+        } elseif (str_starts_with($content, '<?php')) {
+            // Вариант без «//» / The variant without "//"
+            $content = substr($content, strlen('<?php'));
+            $content = ltrim($content, " \t\r\n");
         }
 
         return $content;
@@ -998,24 +1101,25 @@ class PackageInstaller
      * a reinstall. The column set is derived from the actual table schema, so a
      * package does not break on differing builds.
      *
-     * @param  string                $type       Тип элемента / The element type
-     * @param  array<string, mixed>  $descriptor Разобранный дескриптор / The parsed descriptor
-     * @param  string                $code       Код элемента / The element code
+     * @param  string               $type       Тип элемента / The element type
+     * @param  array<string, mixed> $descriptor Разобранный дескриптор / The parsed descriptor
+     * @param  string               $code       Код элемента / The element code
+     * @param  string               $raw        Исходный дескриптор / The raw descriptor
      * @return array{action: string, id: int}
      */
-    private function upsertElement(string $type, array $descriptor, string $code): array
+    private function upsertElement(string $type, array $descriptor, string $code, string $raw): array
     {
         $tableName = self::ELEMENT_TABLES[$type] ?? '';
-        $table = $this->table($tableName);
+        $table     = $this->table($tableName);
 
         if ($table === '') {
             $this->warn('Неизвестная таблица элемента / Unknown element table: ' . $tableName);
             return ['action' => 'skipped', 'id' => 0];
         }
 
-        $name = (string) ($descriptor['id'] ?? '');
+        $name        = (string) ($descriptor['id'] ?? '');
         $description = (string) ($descriptor['name'] ?? $name);
-        $codeColumn = self::ELEMENT_CODE_COLUMN[$type] ?? 'snippet';
+        $codeColumn  = self::ELEMENT_CODE_COLUMN[$type] ?? 'snippet';
 
         // Базовый набор данных / The base data set
         $data = [
@@ -1036,21 +1140,26 @@ class PackageInstaller
         }
 
         // GUID модуля, если он объявлен в дескрипторе / The module GUID when declared
-        if (preg_match('/@guid\s+([^\s*]+)/i', $code, $guidMatch) === 1) {
+        if (preg_match('/@guid\s+([^\s*]+)/i', $raw, $guidMatch) === 1) {
             $data['guid'] = trim((string) $guidMatch[1]);
         }
 
         // Свойства элемента / The element properties
-        $properties = $this->descriptorProperties($code);
+        $properties = $this->descriptorProperties($raw);
         if ($properties !== '') {
             $data['properties'] = $properties;
         }
 
         // Оставляем только реально существующие колонки / Keep only the columns that really exist
         $columns = $this->tableColumns($tableName);
+        if ($columns === []) {
+            $this->warn('Не удалось прочитать схему таблицы / Cannot read the table schema: ' . $tableName);
+            return ['action' => 'skipped', 'id' => 0];
+        }
+
         $data = array_intersect_key($data, array_flip($columns));
 
-        if ($data === []) {
+        if ($data === [] || !isset($data['name'])) {
             $this->warn('Не удалось сопоставить колонки элемента / Cannot map the element columns: ' . $tableName);
             return ['action' => 'skipped', 'id' => 0];
         }
@@ -1063,7 +1172,7 @@ class PackageInstaller
         if ($existingId > 0) {
             $sets = [];
             foreach ($data as $column => $value) {
-                $sets[] = '`' . $column . '` = ' . $this->quote((string) $value);
+                $sets[] = '`' . $column . '` = ' . $this->quoteSqlValue($value);
             }
 
             $sql = 'UPDATE ' . $table . ' SET ' . implode(', ', $sets)
@@ -1082,7 +1191,7 @@ class PackageInstaller
         $values = [];
         foreach ($data as $column => $value) {
             $names[]  = '`' . $column . '`';
-            $values[] = $this->quote((string) $value);
+            $values[] = $this->quoteSqlValue($value);
         }
 
         $sql = 'INSERT INTO ' . $table . ' (' . implode(', ', $names) . ') VALUES (' . implode(', ', $values) . ')';
@@ -1134,33 +1243,33 @@ class PackageInstaller
     /**
      * Извлечь свойства элемента из дескриптора / Extract the element properties from a descriptor.
      *
-     * @param  string $code Код дескриптора / The descriptor code
+     * @param  string $raw Исходный дескриптор / The raw descriptor
      * @return string JSON-строка свойств или пустая строка / A JSON property string or an empty string
      */
-    private function descriptorProperties(string $code): string
+    private function descriptorProperties(string $raw): string
     {
         // Свойства объявляются как @properties {"key":"value"} / Properties are declared as @properties {...}
-        if (preg_match('/@properties\s+(\{.*?\})\s*$/ms', $code, $matches) !== 1) {
+        if (preg_match('/@properties\s+(\{.*?\})\s*$/ms', $raw, $matches) !== 1) {
             return '';
         }
 
-        $raw = trim((string) $matches[1]);
-        if ($raw === '') {
+        $value = trim((string) $matches[1]);
+        if ($value === '') {
             return '';
         }
 
         // Валидный JSON сохраняем как есть / A valid JSON value is stored as is
-        json_decode($raw);
+        json_decode($value);
 
-        return json_last_error() === JSON_ERROR_NONE ? $raw : '';
+        return json_last_error() === JSON_ERROR_NONE ? $value : '';
     }
 
     /**
      * Привязать события к плагину / Bind events to a plugin.
      *
-     * @param  int                 $pluginId Идентификатор плагина / The plugin id
-     * @param  array<int, string>  $events   Имена событий / Event names
-     * @return array<int, string>             Привязанные события / The bound events
+     * @param  int                $pluginId Идентификатор плагина / The plugin id
+     * @param  array<int, string> $events   Имена событий / Event names
+     * @return array<int, string>            Привязанные события / The bound events
      */
     private function bindPluginEvents(int $pluginId, array $events): array
     {
@@ -1175,8 +1284,14 @@ class PackageInstaller
             return $bound;
         }
 
-        $eventColumns    = $this->tableColumns('site_plugin_events');
-        $systemColumns   = $this->tableColumns('site_system_events');
+        $eventColumns  = $this->tableColumns('site_plugin_events');
+        $systemColumns = $this->tableColumns('site_system_events');
+
+        if ($eventColumns === [] || $systemColumns === []) {
+            $this->warn('Схема таблиц событий недоступна, привязка пропущена. / '
+                . 'The event table schema is unavailable, binding was skipped.');
+            return $bound;
+        }
 
         foreach ($events as $event) {
             $event = trim($event);
@@ -1231,7 +1346,7 @@ class PackageInstaller
             $values = [];
             foreach ($row as $column => $value) {
                 $names[]  = '`' . $column . '`';
-                $values[] = $this->quote((string) $value);
+                $values[] = $this->quoteSqlValue($value);
             }
 
             $sql = 'INSERT INTO ' . $eventsTable . ' (' . implode(', ', $names) . ') VALUES (' . implode(', ', $values) . ')';
@@ -1339,11 +1454,25 @@ class PackageInstaller
      */
     private function quote(string $value): string
     {
-        // Штатный эскейп DBAPI Evo / The native Evo DBAPI escape
+        // Штатный escape DBAPI Evo: escape() возвращает уже готовую строку
+        // The native Evo DBAPI escape: escape() returns the string ready to be quoted
         if (method_exists($this->modx->db, 'escape')) {
-            $escaped = (string) $this->modx->db->escape($value);
+            /** @var mixed $escaped */
+            $escaped = $this->modx->db->escape($value);
 
-            return "'" . $escaped . "'";
+            // escape() в разных сборках возвращает строку с кавычками или без
+            // escape() returns a quoted or an unquoted string depending on the build
+            if (is_string($escaped) && $escaped !== '') {
+                $trimmed = trim($escaped);
+
+                if (str_starts_with($trimmed, "'") && str_ends_with($trimmed, "'")) {
+                    return $trimmed;
+                }
+
+                if (!str_starts_with($trimmed, "'")) {
+                    return "'" . $escaped . "'";
+                }
+            }
         }
 
         // Резерв: mysqli на том же соединении / Fallback: mysqli on the same connection
@@ -1351,7 +1480,36 @@ class PackageInstaller
             return "'" . $this->modx->db->conn->real_escape_string($value) . "'";
         }
 
-        return "'" . str_replace("'", "''", $value) . "'";
+        // Последний резерв: ручное экранирование / The last resort: manual escaping
+        return "'" . str_replace(
+            ['\\', "\0", "\n", "\r", "'", '"', "\x1a"],
+            ['\\\\', '\\0', '\\n', '\\r', "\\'", '\\"', '\\Z'],
+            $value
+        ) . "'";
+    }
+
+    /**
+     * Экранировать значение с учётом типа / Escape a value considering its type.
+     *
+     * @param  mixed $value Значение / The value
+     * @return string       Готовый SQL-литерал / A ready SQL literal
+     */
+    private function quoteSqlValue($value): string
+    {
+        // Числа передаём как есть / Numbers are passed as is
+        if (is_int($value) || is_float($value)) {
+            return (string) $value;
+        }
+
+        if (is_bool($value)) {
+            return $value ? '1' : '0';
+        }
+
+        if ($value === null) {
+            return 'NULL';
+        }
+
+        return $this->quote((string) $value);
     }
 
     /**
@@ -1387,7 +1545,7 @@ class PackageInstaller
             return $this->columnsCache[$key];
         }
 
-        $table = $this->table($tableName);
+        $table   = $this->table($tableName);
         $columns = [];
 
         $result = $this->modx->db->query('SHOW COLUMNS FROM ' . $table);
