@@ -3,13 +3,13 @@
  * VoloLution Store — установщик пакета / Package installer.
  *
  * Оркестратор установки: скачивание или приём ZIP, проверка архива, копирование
- * файлов в корень сайта, выполнение SQL пакета с обязательным сбросом
+ * файлов в каталог ассетов сайта, выполнение SQL пакета с обязательным сбросом
  * sql_mode, установка элементов из дескрипторов .tpl, привязка событий
  * плагинов и очистка кэша CMS.
  * Installation orchestrator: download or accept a ZIP, validate the archive,
- * copy files into the site root, run the package SQL with a mandatory sql_mode
- * reset, install elements from the .tpl descriptors, bind plugin events and
- * purge the CMS cache.
+ * copy files into the site assets directory, run the package SQL with a mandatory
+ * sql_mode reset, install elements from the .tpl descriptors, bind plugin events
+ * and purge the CMS cache.
  *
  * Принципы / Principles:
  *  - никаких mysql_* — только штатный $modx->db (PHP 8.5 совместим);
@@ -21,7 +21,13 @@
  *  - имена таблиц и колонок строго по ядру Evolution CMS 1.4.37;
  *    the table and column names follow the Evolution CMS 1.4.37 core exactly;
  *  - после успешной установки вызывается $modx->clearCache('full').
- *    $modx->clearCache('full') is called after a successful installation.
+ *    $modx->clearCache('full') is called after a successful installation;
+ *  - ZipArchive закрывается ДО удаления временных файлов, иначе на Windows
+ *    удаление блокируется открытым дескриптором;
+ *    ZipArchive is closed BEFORE the temporary files are removed, otherwise
+ *    Windows blocks the removal because of the open handle;
+ *  - рабочее хранилище work/ чистится от старых остатков при каждой установке.
+ *    the work/ storage is purged of old leftovers on every installation.
  *
  * Имена таблиц ядра Evolution CMS 1.4.37 (проверено по install/setup.sql):
  * Evolution CMS 1.4.37 core table names (verified against install/setup.sql):
@@ -42,7 +48,7 @@
  *                      this is what broke the event binding.
  *
  * @package  Vololution\Store
- * @version  2.0.5
+ * @version  2.0.6
  */
 
 declare(strict_types=1);
@@ -134,6 +140,12 @@ class PackageInstaller
 
     /** BOM UTF-8 / The UTF-8 BOM */
     private const BOM_UTF8 = "\xEF\xBB\xBF";
+
+    /** Время жизни временных файлов в секундах: 1 день / Temp file lifetime in seconds: 1 day */
+    private const TMP_TTL_SECONDS = 86400;
+
+    /** Время жизни резервных копий по умолчанию в днях / Default backup lifetime in days */
+    private const BACKUP_TTL_DAYS = 14;
 
     // -----------------------------------------------------------------------
     // Состояние / State
@@ -239,12 +251,20 @@ class PackageInstaller
                 'source'  => 'catalog',
             ];
 
+            // installFromZip() закрывает ZipArchive в своём finally ДО возврата управления,
+            // поэтому здесь дескриптор архива уже свободен и файл удаляется на Windows.
+            // installFromZip() closes ZipArchive in its own finally BEFORE returning,
+            // so the archive handle is already free here and the file can be removed on Windows.
             return $this->installFromZip($zipPath, $identity, $options);
         } finally {
             // Временный архив удаляем всегда / The temporary archive is always removed
             if (is_file($zipPath)) {
                 @unlink($zipPath);
             }
+
+            // Каталог tmp/YYYYMMDD удаляем, если он стал пустым
+            // The tmp/YYYYMMDD directory is removed when it becomes empty
+            $this->removeEmptyDir($tmpDir);
         }
     }
 
@@ -305,6 +325,10 @@ class PackageInstaller
             if (is_file($zipPath)) {
                 @unlink($zipPath);
             }
+
+            // Каталог tmp/YYYYMMDD удаляем, если он стал пустым
+            // The tmp/YYYYMMDD directory is removed when it becomes empty
+            $this->removeEmptyDir($tmpDir);
         }
     }
 
@@ -364,6 +388,10 @@ class PackageInstaller
      */
     private function installFromZip(string $zipPath, array $identity, array $options): array
     {
+        // Лёгкий сборщик мусора: чистим следы прерванных установок и старые бэкапы
+        // A light garbage collector: purge the traces of interrupted installs and old backups
+        $this->cleanupWorkStorage();
+
         $source    = (string) ($options['source'] ?? ($identity['source'] ?? 'catalog'));
         $overwrite = array_key_exists('overwrite', $options) ? (bool) $options['overwrite'] : $this->canOverwrite();
         $reinstall = (bool) ($options['reinstall'] ?? false);
@@ -371,6 +399,10 @@ class PackageInstaller
         // 1. Проверка архива / 1. Archive validation
         $archive = new PackageArchive($this->config);
         $archive->open($zipPath);
+
+        // Каталог распаковки: пустая строка означает «ещё не создан»
+        // The unpack directory: an empty string means "not created yet"
+        $workDir = '';
 
         try {
             // Идентичность из архива дополняет данные каталога
@@ -429,42 +461,37 @@ class PackageInstaller
             $this->ensureDir($workDir);
             $archive->extractTo($workDir, ['overwrite' => true, 'clean' => false]);
 
-            try {
-                // 3. Копирование файлов пакета в каталог ассетов сайта / 3. Copying the package files into the site assets directory
-                // Имя каталога ассетов обязательно сохраняется в целевом пути: подпапки
-                // пакета (plugins/, snippets/, modules/) должны попасть в assets/..., а не в корень сайта.
-                // The assets directory name is always kept in the target path: the package
-                // subdirectories (plugins/, snippets/, modules/) must land in assets/..., not in the site root.
-                $assetsDirName = trim((string) ($this->packageConfig['assets_dir'] ?? 'assets'), '/');
-                $assetsDir     = rtrim($workDir, '/') . '/' . $assetsDirName;
-                $fileStats     = ['written' => 0, 'skipped' => 0, 'backed_up' => 0, 'bytes' => 0];
+            // 3. Копирование файлов пакета в каталог ассетов сайта / 3. Copying the package files into the site assets directory
+            // Имя каталога ассетов обязательно сохраняется в целевом пути: подпапки
+            // пакета (plugins/, snippets/, modules/) должны попасть в assets/..., а не в корень сайта.
+            // The assets directory name is always kept in the target path: the package
+            // subdirectories (plugins/, snippets/, modules/) must land in assets/..., not in the site root.
+            $assetsDirName = trim((string) ($this->packageConfig['assets_dir'] ?? 'assets'), '/');
+            $assetsDir     = rtrim($workDir, '/') . '/' . $assetsDirName;
+            $fileStats     = ['written' => 0, 'skipped' => 0, 'backed_up' => 0, 'bytes' => 0];
 
-                if ($assetsDirName !== '' && is_dir($assetsDir)) {
-                    // Цель: корень сайта + имя каталога ассетов / The target: the site root plus the assets directory name
-                    $assetsTarget = rtrim(MODX_BASE_PATH, '/') . '/' . $assetsDirName;
+            if ($assetsDirName !== '' && is_dir($assetsDir)) {
+                // Цель: корень сайта + имя каталога ассетов / The target: the site root plus the assets directory name
+                $assetsTarget = rtrim(MODX_BASE_PATH, '/') . '/' . $assetsDirName;
 
-                    // Третий аргумент сохраняет сегмент assets_dirName в резервных копиях:
-                    // work/backup/YYYYmmdd-HHMMSS/assets/...
-                    // The third argument keeps the assets_dirName segment in the backups:
-                    // work/backup/YYYYmmdd-HHMMSS/assets/...
-                    $fileStats = $this->copyTree($assetsDir, $assetsTarget, $assetsDirName);
-                } else {
-                    $this->warn('В пакете нет каталога ' . $assetsDirName . '/, файлы не скопированы. / '
-                        . 'The package has no ' . $assetsDirName . '/ directory, no files were copied.');
-                }
-
-                // 4. SQL пакета / 4. The package SQL
-                $sqlStats = $this->runSqlFiles($archive, $packageId);
-
-                // 5. Элементы из дескрипторов / 5. Descriptor elements
-                $elementStats = $this->installElements($archive, $packageId, $overwrite);
-
-                // 6. Очистка кэша CMS / 6. CMS cache purge
-                $this->clearCmsCache();
-            } finally {
-                // Временный каталог распаковки удаляем всегда / The unpack directory is always removed
-                $this->removeDir($workDir);
+                // Третий аргумент сохраняет сегмент assets_dirName в резервных копиях:
+                // work/backup/YYYYmmdd-HHMMSS/assets/...
+                // The third argument keeps the assets_dirName segment in the backups:
+                // work/backup/YYYYmmdd-HHMMSS/assets/...
+                $fileStats = $this->copyTree($assetsDir, $assetsTarget, $assetsDirName);
+            } else {
+                $this->warn('В пакете нет каталога ' . $assetsDirName . '/, файлы не скопированы. / '
+                    . 'The package has no ' . $assetsDirName . '/ directory, no files were copied.');
             }
+
+            // 4. SQL пакета / 4. The package SQL
+            $sqlStats = $this->runSqlFiles($archive, $packageId);
+
+            // 5. Элементы из дескрипторов / 5. Descriptor elements
+            $elementStats = $this->installElements($archive, $packageId, $overwrite);
+
+            // 6. Очистка кэша CMS / 6. CMS cache purge
+            $this->clearCmsCache();
 
             $action = $reinstall ? 'reinstall' : 'install';
 
@@ -483,7 +510,19 @@ class PackageInstaller
                 'warnings'     => $this->warnings,
             ];
         } finally {
+            // Порядок важен: сначала закрываем архив, потом удаляем файлы.
+            // На Windows открытый дескриптор ZipArchive блокирует удаление.
+            // The order matters: close the archive first, remove the files afterwards.
+            // On Windows the open ZipArchive handle blocks the removal.
             $archive->close();
+
+            if ($workDir !== '') {
+                $this->removeDir($workDir);
+
+                // Родительский каталог tmp/YYYYMMDD удаляем, если он стал пустым
+                // The parent tmp/YYYYMMDD directory is removed when it becomes empty
+                $this->removeEmptyDir(dirname($workDir));
+            }
         }
     }
 	    // -----------------------------------------------------------------------
@@ -1885,5 +1924,142 @@ class PackageInstaller
         }
 
         @rmdir($dir);
+    }
+
+    /**
+     * Удалить каталог, если он пуст / Remove a directory when it is empty.
+     *
+     * Используется после уборки временных файлов: каталог tmp/YYYYMMDD
+     * больше не нужен, если в нём ничего не осталось.
+     * Used after the temporary files are removed: the tmp/YYYYMMDD directory
+     * is not needed any more when nothing is left inside.
+     *
+     * @param  string $dir Каталог / The directory
+     * @return void
+     */
+    private function removeEmptyDir(string $dir): void
+    {
+        $dir = rtrim(str_replace('\\', '/', $dir), '/');
+        if ($dir === '' || !is_dir($dir) || is_link($dir)) {
+            return;
+        }
+
+        $items = @scandir($dir);
+        if (!is_array($items)) {
+            return;
+        }
+
+        foreach ($items as $item) {
+            if ($item !== '.' && $item !== '..') {
+                // Каталог не пуст, трогать нельзя / The directory is not empty, leave it alone
+                return;
+            }
+        }
+
+        @rmdir($dir);
+    }
+
+    // -----------------------------------------------------------------------
+    // Сборщик мусора рабочего хранилища / The work storage garbage collector
+    // -----------------------------------------------------------------------
+
+    /**
+     * Лёгкий сборщик мусора рабочего хранилища / A light garbage collector for the work storage.
+     *
+     * Чистит два места:
+     *  1) paths['tmp'] — любые подкаталоги и файлы старше 1 суток (следы прерванных установок,
+     *     включая каталоги unpack-* и каталоги дат tmp/YYYYMMDD);
+     *  2) paths['work'] . '/backup' — подкаталоги резервных копий старше
+     *     backup_ttl_days дней (по умолчанию 14), чтобы бэкапы не забивали диск хостинга.
+     *
+     * It cleans two locations:
+     *  1) paths['tmp'] — any subdirectories and files older than 1 day (traces of interrupted
+     *     installations, including unpack-* and the tmp/YYYYMMDD date directories);
+     *  2) paths['work'] . '/backup' — backup subdirectories older than
+     *     backup_ttl_days days (14 by default), so backups do not fill the hosting disk.
+     *
+     * Метод вызывается в начале installFromZip(), перед распаковкой архива.
+     * The method is called at the start of installFromZip(), before the archive extraction.
+     *
+     * @return void
+     */
+    private function cleanupWorkStorage(): void
+    {
+        // Уборка не должна ломать установку / The cleanup must not break the installation
+        try {
+            $now = time();
+
+            // 1. Временные файлы старше суток / The temporary files older than one day
+            $tmpRoot = rtrim(
+                str_replace('\\', '/', (string) ($this->config['paths']['tmp'] ?? (MODX_BASE_PATH . 'assets/modules/store/work/tmp/'))),
+                '/'
+            );
+
+            if ($tmpRoot !== '' && is_dir($tmpRoot)) {
+                $items = @scandir($tmpRoot);
+
+                foreach (is_array($items) ? $items : [] as $item) {
+                    if ($item === '.' || $item === '..') {
+                        continue;
+                    }
+
+                    $path  = $tmpRoot . '/' . $item;
+                    $mtime = @filemtime($path);
+
+                    // Файл моложе суток или время не прочиталось — не трогаем
+                    // The file is younger than one day or the time is unreadable — leave it alone
+                    if ($mtime === false || ($now - (int) $mtime) < self::TMP_TTL_SECONDS) {
+                        continue;
+                    }
+
+                    // Символические ссылки не поддерживаются / Symlinks are not supported
+                    if (is_link($path)) {
+                        @unlink($path);
+                        continue;
+                    }
+
+                    if (is_dir($path)) {
+                        $this->removeDir($path);
+                        continue;
+                    }
+
+                    @unlink($path);
+                }
+            }
+
+            // 2. Резервные копии старше TTL / The backups older than the TTL
+            $ttlDays = max(1, (int) ($this->installConfig['backup_ttl_days'] ?? self::BACKUP_TTL_DAYS));
+
+            $workRoot   = rtrim(str_replace('\\', '/', (string) ($this->config['paths']['work'] ?? '')), '/');
+            $backupRoot = $workRoot !== '' ? $workRoot . '/backup' : '';
+
+            if ($backupRoot !== '' && is_dir($backupRoot)) {
+                $items = @scandir($backupRoot);
+
+                foreach (is_array($items) ? $items : [] as $item) {
+                    if ($item === '.' || $item === '..') {
+                        continue;
+                    }
+
+                    $path = $backupRoot . '/' . $item;
+
+                    // Бэкап — это каталог, отдельные файлы не трогаем
+                    // A backup is a directory, standalone files are left alone
+                    if (!is_dir($path) || is_link($path)) {
+                        continue;
+                    }
+
+                    $mtime = @filemtime($path);
+                    if ($mtime === false || ($now - (int) $mtime) < ($ttlDays * 86400)) {
+                        continue;
+                    }
+
+                    $this->removeDir($path);
+                }
+            }
+        } catch (Throwable $error) {
+            // Ошибка уборки не должна прерывать установку / A cleanup error must not interrupt the installation
+            $this->warn('Ошибка очистки рабочего каталога / The work storage cleanup failed: ' . $error->getMessage());
+        }
     }
 }
