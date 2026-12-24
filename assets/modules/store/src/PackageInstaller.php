@@ -42,7 +42,7 @@
  *                      this is what broke the event binding.
  *
  * @package  Vololution\Store
- * @version  2.0.4
+ * @version  2.0.5
  */
 
 declare(strict_types=1);
@@ -430,15 +430,27 @@ class PackageInstaller
             $archive->extractTo($workDir, ['overwrite' => true, 'clean' => false]);
 
             try {
-                // 3. Копирование файлов пакета в корень сайта / 3. Copying the package files into the site root
-                $assetsDir = rtrim($workDir, '/') . '/' . trim((string) ($this->packageConfig['assets_dir'] ?? 'assets'), '/');
-                $fileStats = ['written' => 0, 'skipped' => 0, 'backed_up' => 0, 'bytes' => 0];
+                // 3. Копирование файлов пакета в каталог ассетов сайта / 3. Copying the package files into the site assets directory
+                // Имя каталога ассетов обязательно сохраняется в целевом пути: подпапки
+                // пакета (plugins/, snippets/, modules/) должны попасть в assets/..., а не в корень сайта.
+                // The assets directory name is always kept in the target path: the package
+                // subdirectories (plugins/, snippets/, modules/) must land in assets/..., not in the site root.
+                $assetsDirName = trim((string) ($this->packageConfig['assets_dir'] ?? 'assets'), '/');
+                $assetsDir     = rtrim($workDir, '/') . '/' . $assetsDirName;
+                $fileStats     = ['written' => 0, 'skipped' => 0, 'backed_up' => 0, 'bytes' => 0];
 
-                if (is_dir($assetsDir)) {
-                    $fileStats = $this->copyTree($assetsDir, rtrim(MODX_BASE_PATH, '/'));
+                if ($assetsDirName !== '' && is_dir($assetsDir)) {
+                    // Цель: корень сайта + имя каталога ассетов / The target: the site root plus the assets directory name
+                    $assetsTarget = rtrim(MODX_BASE_PATH, '/') . '/' . $assetsDirName;
+
+                    // Третий аргумент сохраняет сегмент assets_dirName в резервных копиях:
+                    // work/backup/YYYYmmdd-HHMMSS/assets/...
+                    // The third argument keeps the assets_dirName segment in the backups:
+                    // work/backup/YYYYmmdd-HHMMSS/assets/...
+                    $fileStats = $this->copyTree($assetsDir, $assetsTarget, $assetsDirName);
                 } else {
-                    $this->warn('В пакете нет каталога assets/, файлы не скопированы. / '
-                        . 'The package has no assets/ directory, no files were copied.');
+                    $this->warn('В пакете нет каталога ' . $assetsDirName . '/, файлы не скопированы. / '
+                        . 'The package has no ' . $assetsDirName . '/ directory, no files were copied.');
                 }
 
                 // 4. SQL пакета / 4. The package SQL
@@ -474,8 +486,7 @@ class PackageInstaller
             $archive->close();
         }
     }
-
-    // -----------------------------------------------------------------------
+	    // -----------------------------------------------------------------------
     // Скачивание архива / Archive download
     // -----------------------------------------------------------------------
 
@@ -591,23 +602,34 @@ class PackageInstaller
     /**
      * Рекурсивно скопировать каталог / Recursively copy a directory.
      *
-     * @param  string $source   Исходный каталог / The source directory
-     * @param  string $destRoot Корень назначения / The destination root
+     * @param  string $source        Исходный каталог / The source directory
+     * @param  string $destRoot      Корень назначения / The destination root
+     * @param  string $backupSegment Сегмент пути в резервных копиях, например assets /
+     *                               The path segment used in the backups, e.g. assets
      * @return array<string, int> written, skipped, backed_up, bytes
      */
-    private function copyTree(string $source, string $destRoot): array
+    private function copyTree(string $source, string $destRoot, string $backupSegment = ''): array
     {
         $stats = ['written' => 0, 'skipped' => 0, 'backed_up' => 0, 'bytes' => 0];
 
-        $source   = rtrim($source, '/');
-        $destRoot = rtrim($destRoot, '/');
+        $source   = rtrim(str_replace('\\', '/', $source), '/');
+        $destRoot = rtrim(str_replace('\\', '/', $destRoot), '/');
         if (!is_dir($source) || $destRoot === '') {
             return $stats;
         }
 
+        // Сегмент пути для резервных копий / The path segment for the backups
+        $backupSegment = trim(str_replace('\\', '/', $backupSegment), '/');
+
         // Каталог резервных копий на этот запуск / The backup directory for this run
         $backupBase = rtrim((string) ($this->config['paths']['work'] ?? ''), '/')
             . '/backup/' . gmdate('Ymd-His');
+
+        // Сегмент assets сохраняется в резервной копии: backup/YYYYmmdd-HHMMSS/assets/...
+        // The assets segment is kept in the backup: backup/YYYYmmdd-HHMMSS/assets/...
+        if ($backupSegment !== '') {
+            $backupBase .= '/' . $backupSegment;
+        }
 
         $iterator = new \RecursiveIteratorIterator(
             new \RecursiveDirectoryIterator($source, \FilesystemIterator::SKIP_DOTS),
@@ -1211,8 +1233,7 @@ class PackageInstaller
 
         return ['action' => 'created', 'id' => $this->lastInsertId()];
     }
-
-    /**
+	    /**
      * Имя таблицы категорий / The category table name.
      *
      * @return string Имя таблицы без префикса или пустая строка / The unprefixed table name or an empty string
@@ -1489,8 +1510,8 @@ class PackageInstaller
 
             // Новая привязка / A new binding
             $row = [
-                'pluginid'         => $pluginId,
-                $eventIdColumn     => $eventId,
+                'pluginid'     => $pluginId,
+                $eventIdColumn => $eventId,
             ];
             if (in_array('priority', $eventColumns, true)) {
                 $row['priority'] = 0;
