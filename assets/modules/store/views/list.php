@@ -18,6 +18,16 @@
  * Every action is submitted through a plain POST form with a CSRF token from
  * csrfTokenField(); a GET request never starts an installation.
  *
+ * ВАЖНО / IMPORTANT:
+ * Ни в одной форме нет onsubmit="return confirm(...)". Страница модуля
+ * открывается внутри фрейма main админки Evolution CMS, и браузеры молча
+ * блокируют модальный window.confirm() из такого контекста — обработчик
+ * возвращал undefined/false, и форма не отправлялась вовсе.
+ * No form uses onsubmit="return confirm(...)". The module page is rendered
+ * inside the manager "main" frame, where browsers silently block the modal
+ * window.confirm(); the handler returned undefined/false and the form was
+ * never submitted. Buttons now POST immediately.
+ *
  * @package  Vololution\Store
  * @version  2.0.0
  */
@@ -300,22 +310,23 @@ $assetsBase = defined('MODX_SITE_URL')
                         default     => 'store-badge store-badge-new',
                     };
 
-                    // Действие и подпись кнопки / The action and the button label
+                    // Действие и подпись кнопки / The action and the button label.
+                    // Текст подтверждения ($confirmText) больше не нужен: блокирующий
+                    // confirm() убран, кнопка отправляет POST сразу.
+                    // The confirmation text ($confirmText) is no longer needed: the
+                    // blocking confirm() is gone, the button POSTs immediately.
                     if ($rowStatus === 'update') {
                         $actionValue = 'reinstall';
                         $actionLabel = $t('btn_update', 'Обновить / Update');
                         $actionClass = 'btn btn-success';
-                        $confirmText = $t('confirm_reinstall', 'Переустановить пакет? / Reinstall the package?');
                     } elseif ($rowStatus === 'installed') {
                         $actionValue = 'reinstall';
                         $actionLabel = $t('btn_reinstall', 'Переустановить / Reinstall');
                         $actionClass = 'btn';
-                        $confirmText = $t('confirm_reinstall', 'Переустановить пакет? / Reinstall the package?');
                     } else {
                         $actionValue = 'install';
                         $actionLabel = $t('btn_install', 'Установить / Install');
                         $actionClass = 'btn btn-success';
-                        $confirmText = $t('confirm_install', 'Установить выбранный пакет? / Install the selected package?');
                     }
 
                     // Строка поиска для фильтра / The search string for the filter
@@ -404,10 +415,14 @@ $assetsBase = defined('MODX_SITE_URL')
                         <td class="store-cell-actions">
                             <?php // Установка и переустановка — только POST с CSRF ?>
                             <?php // Install and reinstall are POST + CSRF only ?>
+                            <?php // onsubmit="return confirm(...)" УДАЛЁН: во фрейме main админки ?>
+                            <?php // браузер тихо блокирует window.confirm(), и форма не отправлялась. ?>
+                            <?php // The onsubmit="return confirm(...)" is REMOVED: inside the manager ?>
+                            <?php // "main" frame the browser silently blocks window.confirm(), so the ?>
+                            <?php // form was never submitted. The button now POSTs right away. ?>
                             <form method="post"
                                   action="<?= $url($storeModuleUrl) ?>"
-                                  class="store-action-form"
-                                  onsubmit="return confirm('<?= $attr($confirmText) ?>');">
+                                  class="store-action-form">
                                 <?= $csrfField() ?>
                                 <input type="hidden" name="action" value="<?= $attr($actionValue) ?>" />
                                 <input type="hidden" name="package_id" value="<?= $attr($rowId) ?>" />
@@ -449,11 +464,14 @@ $assetsBase = defined('MODX_SITE_URL')
     <fieldset class="store-upload">
         <legend><?= $e($t('upload_legend', 'Установка из локального ZIP / Install from a local ZIP')) ?></legend>
 
+        <?php // onsubmit="return confirm(...)" УДАЛЁН по той же причине: фрейм main ?>
+        <?php // блокирует window.confirm(), форма не отправлялась.                   ?>
+        <?php // The onsubmit="return confirm(...)" is REMOVED for the same reason:  ?>
+        <?php // the "main" frame blocks window.confirm() and the form never posted.  ?>
         <form method="post"
               action="<?= $url($storeModuleUrl) ?>"
               enctype="multipart/form-data"
-              class="store-upload-form"
-              onsubmit="return confirm('<?= $attr($t('confirm_install', 'Установить выбранный пакет? / Install the selected package?')) ?>');">
+              class="store-upload-form">
             <?= $csrfField() ?>
             <input type="hidden" name="action" value="upload" />
 
