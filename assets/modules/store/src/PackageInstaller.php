@@ -1002,12 +1002,21 @@ class PackageInstaller
             $name = (string) ($descriptor['id'] ?? '');
             $file = (string) ($descriptor['file'] ?? '');
 
-            // Тип определяем по дескриптору, при пустом значении — по пути
-            // The type comes from the descriptor; when empty, from the path
-            $type = strtolower((string) ($descriptor['type'] ?? ''));
+            // Тип определяем по дескриптору и очищаем от лишних символов (запятых, пробелов)
+            // Determine the element type from the descriptor and strip extra punctuation (commas, spaces)
+            $rawType = strtolower(trim((string) ($descriptor['type'] ?? ''), " \t\n\r\0\x0B,;:|"));
+            $type = match ($rawType) {
+                'snippet', 'snippets'   => 'snippet',
+                'plugin', 'plugins'     => 'plugin',
+                'module', 'modules'     => 'module',
+                'chunk', 'chunks'       => 'chunk',
+                'tv', 'tvs', 'tmplvar', 'tmplvars' => 'tv',
+                default                 => '',
+            };
             if ($type === '') {
                 $type = $this->typeFromDescriptorPath($file);
             }
+
 
             // Неизвестный тип пропускаем с предупреждением / An unknown type is skipped with a warning
             if (!isset(self::ELEMENT_TABLES[$type])) {
