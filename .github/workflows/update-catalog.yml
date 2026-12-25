@@ -1,6 +1,7 @@
 name: Auto-update packages/catalog.json
 
 on:
+  workflow_dispatch:
   push:
     branches:
       - main
