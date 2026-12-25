@@ -1,0 +1,35 @@
+# ============================================================================
+# VoloLution Backup 2.0.0 — защита каталога резервных копий
+# VoloLution Backup 2.0.0 — backups directory protection
+#
+# Файл закрывает прямой HTTP-доступ ко всему содержимому assets/backups/:
+# готовые ZIP-архивы, временные файлы (*.zip.part), SQL-дампы и любые
+# другие файлы в этом каталоге.
+# The file closes direct HTTP access to everything inside assets/backups/:
+# finished ZIP archives, temporary files (*.zip.part), SQL dumps and any
+# other file in this directory.
+#
+# ВНИМАНИЕ: nginx не читает .htaccess. Для nginx доступ к /assets/backups/
+# нужно запретить отдельно в конфигурации сервера (см. пояснение после кода).
+# WARNING: nginx does not read .htaccess. For nginx the access to
+# /assets/backups/ must be denied separately in the server configuration.
+# ============================================================================
+
+# --- Apache 2.4: основное правило, mod_authz_core ---
+# --- Apache 2.4: primary rule, mod_authz_core ---
+<IfModule mod_authz_core.c>
+    Require all denied
+</IfModule>
+
+# --- Apache 2.2: запасное правило, только если mod_authz_core отсутствует ---
+# --- Apache 2.2: fallback rule, only when mod_authz_core is missing ---
+# Проверка !mod_authz_core.c гарантирует, что на Apache 2.4 этот блок
+# не выполняется и директивы Order/Deny не конфликтуют с Require all denied.
+# The !mod_authz_core.c check guarantees that on Apache 2.4 this block is
+# skipped and Order/Deny never conflict with Require all denied.
+<IfModule !mod_authz_core.c>
+    <IfModule mod_authz_host.c>
+        Order allow,deny
+        Deny from all
+    </IfModule>
+</IfModule>
