@@ -1,0 +1,76 @@
+name: Auto-update packages/catalog.json
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths:
+      - 'packages/*.zip'
+
+permissions:
+  contents: write
+
+jobs:
+  update-catalog:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          extensions: zip, json
+
+      - name: Sync versions from ZIP descriptors to catalog.json
+        run: |
+          php -r '
+          $catalogPath = "packages/catalog.json";
+          $data = json_decode(file_get_contents($catalogPath), true, 512, JSON_THROW_ON_ERROR);
+          $changed = false;
+
+          foreach ($data["packages"] as &$pkg) {
+              $zipFile = "packages/" . ($pkg["file"] ?? "");
+              if (!is_file($zipFile)) {
+                  continue;
+              }
+              $zip = new ZipArchive();
+              if ($zip->open($zipFile) === true) {
+                  for ($i = 0; $i < $zip->numFiles; $i++) {
+                      $name = $zip->getNameIndex($i);
+                      if (preg_match("#^install/assets/.+\.tpl$#", $name) === 1) {
+                          $content = $zip->getFromIndex($i);
+                          if (is_string($content) && preg_match("/@version\s+([0-9]+\.[0-9]+(?:\.[0-9]+)?)/i", $content, $m) === 1) {
+                              if (($pkg["version"] ?? "") !== $m[1]) {
+                                  $pkg["version"] = $m[1];
+                                  $changed = true;
+                              }
+                              break;
+                          }
+                      }
+                  }
+                  $zip->close();
+              }
+          }
+          unset($pkg);
+
+          if ($changed) {
+              $data["updated"] = date("Y-m-d");
+              file_put_contents(
+                  $catalogPath,
+                  json_encode($data, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) . "\n"
+              );
+          }
+          '
+
+      - name: Commit updated catalog.json
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@https://github.com"
+          git add packages/catalog.json
+          if ! git diff --cached --quiet; then
+            git commit -m "chore(packages): auto-update versions in catalog.json"
+            git push
+          fi
