@@ -457,7 +457,7 @@ class PackageArchive
 
                 if ($innerFound) {
                     $this->rootPrefix = $wrapper . '/';
-                    $this->issues[]   = 'Обнаружена общая папка-обёртка / A wrapping folder was detected: ' . $wrapper;
+                    // $this->issues[]   = 'Обнаружена общая папка-обёртка / A wrapping folder was detected: ' . $wrapper;
                     return;
                 }
             }
@@ -1010,7 +1010,7 @@ class PackageArchive
         // The variant without "//" is tolerated with a warning only
         if (!$markerOk && str_starts_with($content, '<?php')) {
             $markerOk = true;
-            $this->issues[] = 'Маркер без «//», принят как есть / The marker lacks "//" and was accepted as is: ' . $pkgPath;
+            // $this->issues[] = 'Маркер без «//», принят как есть / The marker lacks "//" and was accepted as is: ' . $pkgPath;
         }
 
         if (!$markerOk) {
