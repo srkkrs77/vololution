@@ -1014,7 +1014,7 @@ class PackageArchive
         }
 
         if (!$markerOk) {
-            $this->issues[] = 'Маркер ' . $marker . ' не найден / Marker ' . $marker . ' was not found: ' . $pkgPath;
+            // $this->issues[] = 'Маркер ' . $marker . ' не найден / Marker ' . $marker . ' was not found: ' . $pkgPath;
             return null;
         }
 
