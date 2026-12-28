@@ -1,0 +1,791 @@
+/* ==========================================================================
+   VoloLution CMS — Cookie Consent (v1.0.0)
+   Стили интерфейса модуля админки.
+   Manager interface styles of the module.
+
+   Только чистый CSS3. Без Bootstrap, Tailwind и сторонних библиотек.
+   Pure CSS3 only. No Bootstrap, Tailwind or third-party libraries.
+
+   ВАЖНО / IMPORTANT:
+   Неактивные вкладки скрываются только при наличии класса .is-js
+   на контейнере .cc-tabs (его добавляет admin.js). Без JS все панели
+   остаются видимыми и читаемыми.
+   Inactive tabs are hidden only when the .cc-tabs container has the
+   .is-js class (added by admin.js). Without JS all panels stay visible.
+   ========================================================================== */
+
+/* --------------------------------------------------------------------------
+   1. ПЕРЕМЕННЫЕ ТЕМЫ / THEME VARIABLES
+   -------------------------------------------------------------------------- */
+.cc-admin {
+    --cc-bg: #ffffff;
+    --cc-bg-soft: #f8fafc;
+    --cc-bg-muted: #f1f5f9;
+    --cc-border: #dbe2ea;
+    --cc-border-strong: #c3ccd8;
+    --cc-text: #1e293b;
+    --cc-text-soft: #475569;
+    --cc-text-mute: #64748b;
+
+    --cc-primary: #2563eb;
+    --cc-primary-hover: #1d4ed8;
+    --cc-primary-text: #ffffff;
+
+    --cc-accent: #facc15;
+    --cc-accent-text: #1e293b;
+
+    --cc-danger: #b91c1c;
+    --cc-danger-hover: #991b1b;
+    --cc-danger-text: #ffffff;
+
+    --cc-success-bg: #ecfdf5;
+    --cc-success-border: #a7f3d0;
+    --cc-success-text: #065f46;
+
+    --cc-error-bg: #fef2f2;
+    --cc-error-border: #fecaca;
+    --cc-error-text: #991b1b;
+
+    --cc-warn-bg: #fffbeb;
+    --cc-warn-border: #fde68a;
+    --cc-warn-text: #92400e;
+
+    --cc-radius: 8px;
+    --cc-radius-sm: 5px;
+    --cc-radius-lg: 12px;
+    --cc-shadow: 0 1px 2px rgba(15, 23, 42, 0.06), 0 1px 3px rgba(15, 23, 42, 0.05);
+    --cc-shadow-soft: 0 1px 2px rgba(15, 23, 42, 0.04);
+    --cc-gap: 18px;
+    --cc-font: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    --cc-font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+    --cc-transition: 140ms ease-in-out;
+
+    color: var(--cc-text);
+    font-family: var(--cc-font);
+    font-size: 14px;
+    line-height: 1.5;
+    background: transparent;
+}
+
+/* --------------------------------------------------------------------------
+   2. ОБЁРТКА И ШАПКА / WRAPPER AND HEADER
+   -------------------------------------------------------------------------- */
+.cc-wrap {
+    max-width: 1180px;
+    margin: 0 auto;
+    padding: 8px 4px 40px;
+}
+
+.cc-header {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: var(--cc-gap);
+    padding: 18px 20px;
+    margin-bottom: 16px;
+    background: var(--cc-bg);
+    border: 1px solid var(--cc-border);
+    border-radius: var(--cc-radius-lg);
+    box-shadow: var(--cc-shadow);
+}
+
+.cc-header__text {
+    min-width: 0;
+}
+
+.cc-heading {
+    margin: 0 0 4px;
+    font-size: 20px;
+    font-weight: 700;
+    line-height: 1.25;
+    color: var(--cc-text);
+}
+
+.cc-subheading {
+    margin: 0;
+    font-size: 13px;
+    line-height: 1.45;
+    color: var(--cc-text-soft);
+}
+
+.cc-header__meta {
+    display: flex;
+    flex-shrink: 0;
+    align-items: center;
+    gap: 8px;
+}
+
+.cc-badge {
+    display: inline-block;
+    padding: 3px 9px;
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.4px;
+    text-transform: uppercase;
+    color: var(--cc-text-soft);
+    background: var(--cc-bg-muted);
+    border: 1px solid var(--cc-border);
+    border-radius: 999px;
+    white-space: nowrap;
+}
+
+/* --------------------------------------------------------------------------
+   3. УВЕДОМЛЕНИЯ / ALERTS
+   -------------------------------------------------------------------------- */
+.cc-alerts {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    margin-bottom: 16px;
+}
+
+.cc-alert {
+    padding: 12px 14px;
+    font-size: 13px;
+    line-height: 1.5;
+    border: 1px solid var(--cc-border);
+    border-left-width: 4px;
+    border-radius: var(--cc-radius);
+    background: var(--cc-bg-soft);
+    color: var(--cc-text);
+}
+
+.cc-alert--success {
+    background: var(--cc-success-bg);
+    border-color: var(--cc-success-border);
+    border-left-color: #10b981;
+    color: var(--cc-success-text);
+}
+
+.cc-alert--error {
+    background: var(--cc-error-bg);
+    border-color: var(--cc-error-border);
+    border-left-color: #dc2626;
+    color: var(--cc-error-text);
+}
+
+.cc-alert--warning {
+    background: var(--cc-warn-bg);
+    border-color: var(--cc-warn-border);
+    border-left-color: #f59e0b;
+    color: var(--cc-warn-text);
+}
+
+.cc-alert__title {
+    display: block;
+    margin-bottom: 4px;
+    font-size: 13px;
+    font-weight: 700;
+}
+
+.cc-alert__text {
+    margin: 0;
+    font-size: 13px;
+    line-height: 1.55;
+}
+
+/* --------------------------------------------------------------------------
+   4. ВКЛАДКИ / TABS
+   -------------------------------------------------------------------------- */
+.cc-tabs {
+    background: var(--cc-bg);
+    border: 1px solid var(--cc-border);
+    border-radius: var(--cc-radius-lg);
+    box-shadow: var(--cc-shadow);
+    overflow: hidden;
+}
+
+.cc-tabnav {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 2px;
+    padding: 8px 8px 0;
+    background: var(--cc-bg-soft);
+    border-bottom: 1px solid var(--cc-border);
+}
+
+.cc-tabnav__btn {
+    flex: 0 1 auto;
+    padding: 10px 16px;
+    font-family: inherit;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--cc-text-soft);
+    background: transparent;
+    border: 1px solid transparent;
+    border-bottom: none;
+    border-radius: var(--cc-radius) var(--cc-radius) 0 0;
+    cursor: pointer;
+    transition: color var(--cc-transition), background var(--cc-transition);
+}
+
+.cc-tabnav__btn:hover {
+    color: var(--cc-text);
+    background: rgba(37, 99, 235, 0.06);
+}
+
+.cc-tabnav__btn:focus-visible {
+    outline: 2px solid var(--cc-primary);
+    outline-offset: -2px;
+}
+
+.cc-tabnav__btn.is-active {
+    color: var(--cc-primary);
+    background: var(--cc-bg);
+    border-color: var(--cc-border);
+    border-bottom: 1px solid var(--cc-bg);
+    margin-bottom: -1px;
+}
+
+.cc-panel {
+    padding: 20px;
+}
+
+/* Вкладки работают только с JS / Tabs work only with JS */
+.cc-tabs:not(.is-js) .cc-tabnav {
+    display: none;
+}
+
+/* Без JS все панели видны / Without JS all panels stay visible */
+.cc-tabs:not(.is-js) .cc-panel {
+    display: block;
+    border-top: 1px solid var(--cc-border);
+}
+
+.cc-tabs.is-js .cc-panel {
+    display: none;
+}
+
+.cc-tabs.is-js .cc-panel.is-active {
+    display: block;
+}
+
+/* --------------------------------------------------------------------------
+   5. ПОЛЯ, СЕКЦИИ, ЛЕГЕНДЫ / FIELDS, SECTIONS, LEGENDS
+   -------------------------------------------------------------------------- */
+.cc-fieldset {
+    margin: 0 0 var(--cc-gap);
+    padding: 16px;
+    background: var(--cc-bg-soft);
+    border: 1px solid var(--cc-border);
+    border-radius: var(--cc-radius);
+}
+
+.cc-fieldset:last-child {
+    margin-bottom: 0;
+}
+
+.cc-legend {
+    padding: 0 6px;
+    font-size: 13px;
+    font-weight: 700;
+    letter-spacing: 0.2px;
+    color: var(--cc-text);
+}
+
+.cc-legend--lang {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+}
+
+.cc-field {
+    margin-bottom: 14px;
+}
+
+.cc-field:last-child {
+    margin-bottom: 0;
+}
+
+.cc-field--checkbox {
+    display: block;
+}
+
+.cc-field--inline .cc-inline-row {
+    margin-top: 6px;
+}
+
+.cc-label {
+    display: block;
+    margin-bottom: 5px;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--cc-text);
+}
+
+.cc-input {
+    box-sizing: border-box;
+    width: 100%;
+    max-width: 100%;
+    padding: 8px 10px;
+    font-family: inherit;
+    font-size: 13px;
+    line-height: 1.45;
+    color: var(--cc-text);
+    background: var(--cc-bg);
+    border: 1px solid var(--cc-border-strong);
+    border-radius: var(--cc-radius-sm);
+    transition: border-color var(--cc-transition), box-shadow var(--cc-transition);
+}
+
+.cc-input:hover {
+    border-color: #a9b6c6;
+}
+
+.cc-input:focus {
+    outline: none;
+    border-color: var(--cc-primary);
+    box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.15);
+}
+
+.cc-input:disabled,
+.cc-input[readonly] {
+    background: var(--cc-bg-muted);
+    color: var(--cc-text-mute);
+    cursor: not-allowed;
+}
+
+.cc-input--select {
+    appearance: none;
+    -webkit-appearance: none;
+    padding-right: 30px;
+    background-image: linear-gradient(45deg, transparent 50%, var(--cc-text-soft) 50%),
+        linear-gradient(135deg, var(--cc-text-soft) 50%, transparent 50%);
+    background-position: calc(100% - 16px) calc(50% + 1px), calc(100% - 11px) calc(50% + 1px);
+    background-size: 5px 5px, 5px 5px;
+    background-repeat: no-repeat;
+    cursor: pointer;
+}
+
+.cc-input--number {
+    max-width: 220px;
+}
+
+.cc-input--text {
+    max-width: 520px;
+}
+
+.cc-input--code {
+    max-width: 260px;
+    font-family: var(--cc-font-mono);
+    text-transform: uppercase;
+    letter-spacing: 1px;
+}
+
+.cc-input--color {
+    width: 52px;
+    height: 34px;
+    padding: 2px;
+    cursor: pointer;
+}
+
+.cc-input--textarea {
+    width: 100%;
+    min-height: 56px;
+    resize: vertical;
+}
+
+.cc-input--textarea.cc-input--code {
+    max-width: 100%;
+    font-family: var(--cc-font-mono);
+    font-size: 12px;
+    line-height: 1.6;
+    letter-spacing: normal;
+    text-transform: none;
+    tab-size: 4;
+}
+
+.cc-checkbox {
+    display: inline-flex;
+    align-items: flex-start;
+    gap: 9px;
+    cursor: pointer;
+    user-select: none;
+}
+
+.cc-checkbox input[type="checkbox"] {
+    flex-shrink: 0;
+    width: 16px;
+    height: 16px;
+    margin: 2px 0 0;
+    accent-color: var(--cc-primary);
+    cursor: pointer;
+}
+
+.cc-checkbox__text {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--cc-text);
+}
+
+.cc-hint {
+    margin: 5px 0 0;
+    font-size: 12px;
+    line-height: 1.5;
+    color: var(--cc-text-mute);
+}
+
+.cc-hint--warn {
+    padding: 8px 10px;
+    background: var(--cc-warn-bg);
+    border: 1px solid var(--cc-warn-border);
+    border-radius: var(--cc-radius-sm);
+    color: var(--cc-warn-text);
+}
+
+.cc-inline-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+}
+
+.cc-inline-error {
+    margin: 6px 0 0;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--cc-danger);
+}
+
+/* --------------------------------------------------------------------------
+   6. СЕТКИ ЦВЕТОВ, ССЫЛОК И ТЕКСТОВ / COLOR, LINK AND TEXT GRIDS
+   -------------------------------------------------------------------------- */
+.cc-color-grid,
+.cc-link-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+    gap: 14px;
+}
+
+.cc-color-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+.cc-color-code {
+    font-family: var(--cc-font-mono);
+    font-size: 12px;
+    color: var(--cc-text-soft);
+    background: var(--cc-bg);
+    border: 1px solid var(--cc-border);
+    border-radius: var(--cc-radius-sm);
+    padding: 4px 8px;
+    text-transform: lowercase;
+}
+
+.cc-text-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+    gap: 12px;
+}
+
+.cc-field--wide {
+    min-width: 0;
+}
+
+.cc-field--wide .cc-input--textarea {
+    min-height: 62px;
+}
+
+/* --------------------------------------------------------------------------
+   7. БЛОКИ ЯЗЫКОВ / LANGUAGE BLOCKS
+   -------------------------------------------------------------------------- */
+.cc-languages {
+    display: flex;
+    flex-direction: column;
+    gap: var(--cc-gap);
+}
+
+.cc-lang {
+    margin: 0;
+    padding: 16px;
+    background: var(--cc-bg);
+    border: 1px solid var(--cc-border);
+    border-radius: var(--cc-radius);
+    box-shadow: var(--cc-shadow-soft);
+}
+
+/* Шапка языка, добавляется admin.js / Language header, added by admin.js */
+.cc-lang-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding-bottom: 12px;
+    margin-bottom: 14px;
+    border-bottom: 1px solid var(--cc-border);
+}
+
+.cc-lang-code {
+    display: inline-block;
+    padding: 2px 8px;
+    font-family: var(--cc-font-mono);
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 1px;
+    text-transform: uppercase;
+    color: var(--cc-primary);
+    background: rgba(37, 99, 235, 0.09);
+    border: 1px solid rgba(37, 99, 235, 0.22);
+    border-radius: 999px;
+}
+
+.cc-lang-label {
+    font-size: 14px;
+    font-weight: 700;
+    color: var(--cc-text);
+}
+
+.cc-lang__block {
+    margin-top: 16px;
+    padding-top: 14px;
+    border-top: 1px dashed var(--cc-border);
+}
+
+.cc-subtitle {
+    margin: 0 0 10px;
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--cc-text-soft);
+}
+
+/* --------------------------------------------------------------------------
+   8. КНОПКИ И ПАНЕЛЬ СОХРАНЕНИЯ / BUTTONS AND SAVE BAR
+   -------------------------------------------------------------------------- */
+.cc-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    padding: 9px 18px;
+    font-family: inherit;
+    font-size: 13px;
+    font-weight: 600;
+    line-height: 1.2;
+    text-align: center;
+    white-space: nowrap;
+    border: 1px solid transparent;
+    border-radius: var(--cc-radius-sm);
+    cursor: pointer;
+    transition: background var(--cc-transition), border-color var(--cc-transition), color var(--cc-transition);
+}
+
+.cc-btn:focus-visible {
+    outline: 2px solid var(--cc-primary);
+    outline-offset: 2px;
+}
+
+.cc-btn--primary {
+    color: var(--cc-primary-text);
+    background: var(--cc-primary);
+    border-color: var(--cc-primary);
+}
+
+.cc-btn--primary:hover {
+    background: var(--cc-primary-hover);
+    border-color: var(--cc-primary-hover);
+}
+
+.cc-btn--secondary {
+    color: var(--cc-text);
+    background: var(--cc-bg);
+    border-color: var(--cc-border-strong);
+}
+
+.cc-btn--secondary:hover {
+    background: var(--cc-bg-muted);
+    border-color: #a9b6c6;
+}
+
+.cc-btn--danger {
+    color: var(--cc-danger-text);
+    background: var(--cc-danger);
+    border-color: var(--cc-danger);
+}
+
+.cc-btn--danger:hover {
+    background: var(--cc-danger-hover);
+    border-color: var(--cc-danger-hover);
+}
+
+/* Маленькая кнопка (удаление языка из admin.js) / Small button (language removal from admin.js) */
+.cc-btn--small {
+    padding: 5px 12px;
+    font-size: 12px;
+}
+
+.cc-form-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 16px 20px;
+    background: var(--cc-bg-soft);
+    border-top: 1px solid var(--cc-border);
+}
+
+.cc-config-path {
+    font-size: 12px;
+    color: var(--cc-text-mute);
+    word-break: break-all;
+}
+
+.cc-config-path code {
+    font-family: var(--cc-font-mono);
+    font-size: 11px;
+    padding: 2px 6px;
+    background: var(--cc-bg);
+    border: 1px solid var(--cc-border);
+    border-radius: var(--cc-radius-sm);
+    color: var(--cc-text-soft);
+}
+
+/* --------------------------------------------------------------------------
+   9. БЛОК СБРОСА ДО СТАНДАРТНЫХ / RESET TO DEFAULTS BLOCK
+   -------------------------------------------------------------------------- */
+.cc-reset-confirm {
+    margin-top: 16px;
+    background: var(--cc-bg);
+    border: 1px solid var(--cc-border);
+    border-radius: var(--cc-radius-lg);
+    box-shadow: var(--cc-shadow);
+}
+
+.cc-reset-confirm__summary {
+    padding: 12px 18px;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--cc-text-soft);
+    cursor: pointer;
+    list-style: none;
+    user-select: none;
+}
+
+.cc-reset-confirm__summary::-webkit-details-marker {
+    display: none;
+}
+
+.cc-reset-confirm__summary::before {
+    content: "▸";
+    display: inline-block;
+    margin-right: 8px;
+    color: var(--cc-text-mute);
+    transition: transform var(--cc-transition);
+}
+
+.cc-reset-confirm[open] .cc-reset-confirm__summary {
+    border-bottom: 1px solid var(--cc-border);
+    color: var(--cc-text);
+}
+
+.cc-reset-confirm[open] .cc-reset-confirm__summary::before {
+    transform: rotate(90deg);
+}
+
+.cc-reset-confirm__summary:focus-visible {
+    outline: 2px solid var(--cc-primary);
+    outline-offset: -2px;
+}
+
+.cc-reset-form {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 16px 18px;
+    background: var(--cc-bg-soft);
+    border-radius: 0 0 var(--cc-radius-lg) var(--cc-radius-lg);
+}
+
+.cc-reset-form .cc-hint {
+    flex: 1 1 260px;
+    margin: 0;
+}
+
+/* --------------------------------------------------------------------------
+   10. АДАПТИВНОСТЬ / RESPONSIVENESS
+   -------------------------------------------------------------------------- */
+@media (max-width: 900px) {
+    .cc-header {
+        flex-direction: column;
+        align-items: stretch;
+    }
+
+    .cc-header__meta {
+        justify-content: flex-start;
+    }
+
+    .cc-text-grid {
+        grid-template-columns: 1fr;
+    }
+}
+
+@media (max-width: 640px) {
+    .cc-wrap {
+        padding: 4px 0 28px;
+    }
+
+    .cc-header,
+    .cc-panel,
+    .cc-fieldset,
+    .cc-lang,
+    .cc-form-actions,
+    .cc-reset-form {
+        padding: 14px;
+    }
+
+    .cc-tabnav {
+        flex-direction: column;
+        padding: 8px 8px 0;
+    }
+
+    .cc-tabnav__btn {
+        width: 100%;
+        text-align: left;
+        border-radius: var(--cc-radius) var(--cc-radius) 0 0;
+    }
+
+    .cc-tabnav__btn.is-active {
+        margin-bottom: 0;
+    }
+
+    .cc-color-grid,
+    .cc-link-grid {
+        grid-template-columns: 1fr;
+    }
+
+    .cc-input--number,
+    .cc-input--text,
+    .cc-input--code {
+        max-width: 100%;
+    }
+
+    .cc-form-actions,
+    .cc-reset-form {
+        flex-direction: column;
+        align-items: stretch;
+    }
+
+    .cc-form-actions .cc-btn,
+    .cc-reset-form .cc-btn {
+        width: 100%;
+    }
+
+    .cc-lang-header {
+        flex-direction: column;
+        align-items: flex-start;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .cc-admin *,
+    .cc-admin *::before,
+    .cc-admin *::after {
+        transition-duration: 0.01ms !important;
+    }
+}

@@ -1,0 +1,701 @@
+/* ==========================================================================
+   VoloLution CMS — Cookie Consent (v1.0.0)
+   Стили баннера на фронтенде сайта.
+   Frontend banner styles.
+
+   Дизайн и пропорции взяты из исходного баннера. Цвета и скругление
+   вынесены в изолированные переменные с префиксом --cc-, которые плагин
+   подставляет из настроек модуля (config.json).
+   The design and proportions follow the original banner. Colors and radius
+   are exposed as isolated --cc- variables injected by the plugin from the
+   module settings (config.json).
+
+   Внешние переменные темы сайта (--color-*, --font-body, --transition)
+   используются только как fallback, чтобы баннер работал без них.
+   Site theme variables (--color-*, --font-body, --transition) are used as
+   fallbacks only, so the banner works without them.
+   ========================================================================== */
+
+/* --------------------------------------------------------------------------
+   1. ПЕРЕМЕННЫЕ ПАКЕТА / PACKAGE VARIABLES
+   -------------------------------------------------------------------------- */
+:root {
+    /* Задаются плагином из настроек модуля / Set by the plugin from module settings */
+    --cc-win-bg: #ffffff;
+    --cc-heading: #1e293b;
+    --cc-body: #475569;
+    --cc-primary-bg: #facc15;
+    --cc-primary-text: #1e293b;
+    --cc-cat-bg: #f8fafc;
+    --cc-radius: 12px;
+
+    /* Производные значения по умолчанию (можно переопределить) */
+    /* Derived defaults (can be overridden) */
+    --cc-radius-sm: 4px;
+    --cc-radius-md: 8px;
+    --cc-z-banner: 9999;
+    --cc-z-backdrop: 9998;
+    --cc-gap: 16px;
+    --cc-shadow:
+        0 24px 60px rgba(0, 0, 0, 0.18),
+        0 2px 8px rgba(0, 0, 0, 0.06);
+    --cc-font: inherit;
+    --cc-transition: 0.25s ease;
+    --cc-border: rgba(148, 163, 184, 0.35);
+    --cc-border: color-mix(in srgb, var(--cc-body) 22%, transparent);
+    --cc-badge-bg: rgba(148, 163, 184, 0.22);
+    --cc-badge-bg: color-mix(in srgb, var(--cc-body) 14%, transparent);
+    --cc-hover-bg: rgba(148, 163, 184, 0.15);
+    --cc-hover-bg: color-mix(in srgb, var(--cc-body) 10%, transparent);
+}
+
+/* --------------------------------------------------------------------------
+   2. КНОПКА ПОВТОРНОГО ОТКРЫТИЯ НАСТРОЕК
+      RE-OPEN SETTINGS BUTTON
+   -------------------------------------------------------------------------- */
+
+/* Готовая кнопка сайта (режим reopen.mode = 'selector') / Existing site button (mode 'selector') */
+.footer-cookie-link,
+.cookie-reopen-link,
+[data-cc-reopen] {
+    background: none;
+    border: none;
+    padding: 0;
+    color: var(--color-text, var(--cc-body));
+    font-family: var(--font-body, var(--cc-font));
+    font-size: 11px;
+    font-weight: 500;
+    line-height: inherit;
+    cursor: pointer;
+    transition: var(--transition, color var(--cc-transition));
+}
+
+.footer-cookie-link:hover,
+.cookie-reopen-link:hover,
+[data-cc-reopen]:hover {
+    color: var(--color-dark, var(--cc-heading));
+    text-decoration: underline;
+}
+
+.footer-cookie-link:focus-visible,
+.cookie-reopen-link:focus-visible,
+[data-cc-reopen]:focus-visible {
+    outline: 2px solid var(--cc-primary-bg);
+    outline-offset: 2px;
+}
+
+/* Автоматически вставленная кнопка в футере (mode = 'auto') */
+/* Automatically injected footer button (mode = 'auto') */
+.cookie-reopen-link--auto {
+    background: none;
+    border: none;
+    padding: 0;
+    font-family: var(--font-body, var(--cc-font));
+    font-size: 11px;
+    font-weight: 500;
+    color: inherit;
+    text-decoration: underline;
+    text-underline-offset: 2px;
+    cursor: pointer;
+    transition: color var(--cc-transition);
+}
+
+.cookie-reopen-link--auto:hover {
+    color: var(--cc-heading);
+}
+
+/* --------------------------------------------------------------------------
+   3. ЗАТЕМНЕНИЕ ФОНА (modal-center) / BACKDROP (modal-center)
+   -------------------------------------------------------------------------- */
+.cookie-backdrop,
+.cc-backdrop {
+    position: fixed;
+    inset: 0;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    background: rgba(15, 23, 42, 0.55);
+    -webkit-backdrop-filter: blur(2px);
+    backdrop-filter: blur(2px);
+    opacity: 0;
+    visibility: hidden;
+    z-index: var(--cc-z-backdrop);
+    transition: opacity 0.3s ease, visibility 0.3s ease;
+}
+
+.cookie-backdrop.is-visible,
+.cc-backdrop.is-visible {
+    opacity: 1;
+    visibility: visible;
+}
+
+/* --------------------------------------------------------------------------
+   4. БАННЕР: БАЗОВЫЕ СТИЛИ / BANNER: BASE STYLES
+   -------------------------------------------------------------------------- */
+
+/* Переменные анимации появления: переопределяются в модификаторах позиции */
+/* Entrance animation variables: overridden in the position modifiers */
+.cookie-banner {
+    --cc-enter-transform: translateY(30px);
+    --cc-open-transform: translateY(0);
+
+    position: fixed;
+    bottom: 24px;
+    right: 24px;
+    box-sizing: border-box;
+    width: calc(100% - 48px);
+    max-width: 460px;
+    max-height: calc(100vh - 48px);
+    max-height: calc(100dvh - 48px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    background: var(--cc-win-bg);
+    color: var(--cc-body);
+    font-family: var(--font-body, var(--cc-font));
+    border-radius: var(--cc-radius);
+    padding: 24px;
+    box-shadow: var(--cc-shadow);
+    z-index: var(--cc-z-banner);
+    display: flex;
+    flex-direction: column;
+    gap: var(--cc-gap);
+    transform: var(--cc-enter-transform);
+    opacity: 0;
+    visibility: hidden;
+    transition: transform 0.35s ease, opacity 0.35s ease, visibility 0.35s ease;
+}
+
+.cookie-banner.is-visible {
+    transform: var(--cc-open-transform);
+    opacity: 1;
+    visibility: visible;
+}
+
+.cookie-banner *,
+.cookie-banner *::before,
+.cookie-banner *::after {
+    box-sizing: border-box;
+}
+
+/* --------------------------------------------------------------------------
+   5. ПОЗИЦИИ БАННЕРА / BANNER POSITIONS
+   -------------------------------------------------------------------------- */
+
+/* 5.1. Снизу справа (по умолчанию) / Bottom right (default) */
+.cookie-banner--bottom-right,
+.cookie-banner[data-cc-position="bottom-right"] {
+    bottom: 24px;
+    right: 24px;
+    left: auto;
+    top: auto;
+}
+
+/* 5.2. Снизу слева / Bottom left */
+.cookie-banner--bottom-left,
+.cookie-banner[data-cc-position="bottom-left"] {
+    bottom: 24px;
+    left: 24px;
+    right: auto;
+    top: auto;
+}
+
+/* 5.3. Снизу по центру / Bottom center */
+.cookie-banner--bottom-center,
+.cookie-banner[data-cc-position="bottom-center"] {
+    --cc-enter-transform: translate(-50%, 30px);
+    --cc-open-transform: translate(-50%, 0);
+
+    bottom: 24px;
+    left: 50%;
+    right: auto;
+    top: auto;
+}
+
+/* 5.4. Полоса снизу во всю ширину / Bottom bar, full width */
+.cookie-banner--bottom-bar,
+.cookie-banner[data-cc-position="bottom-bar"] {
+    --cc-enter-transform: translateY(100%);
+    --cc-open-transform: translateY(0);
+
+    bottom: 0;
+    left: 0;
+    right: 0;
+    top: auto;
+    width: 100%;
+    max-width: none;
+    max-height: 75vh;
+    max-height: 75dvh;
+    padding: 18px 24px;
+    border-radius: var(--cc-radius) var(--cc-radius) 0 0;
+}
+
+/* 5.5. Модальное окно по центру / Centered modal window */
+.cookie-banner--modal-center,
+.cookie-banner[data-cc-position="modal-center"] {
+    --cc-enter-transform: translate(-50%, -50%) scale(0.96);
+    --cc-open-transform: translate(-50%, -50%) scale(1);
+
+    top: 50%;
+    left: 50%;
+    right: auto;
+    bottom: auto;
+    width: calc(100% - 48px);
+    max-width: 520px;
+    max-height: calc(100vh - 48px);
+    max-height: calc(100dvh - 48px);
+}
+
+/* --------------------------------------------------------------------------
+   6. ШАПКА БАННЕРА / BANNER HEADER
+   -------------------------------------------------------------------------- */
+.cookie-header {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: var(--cc-gap);
+}
+
+.cookie-title {
+    font-family: var(--font-body, var(--cc-font));
+    font-size: 18px;
+    font-weight: 700;
+    line-height: 1.3;
+    color: var(--cc-heading);
+    margin: 0;
+}
+
+.cookie-close {
+    flex-shrink: 0;
+    width: 32px;
+    height: 32px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 50%;
+    color: var(--cc-body);
+    background: none;
+    border: none;
+    padding: 0;
+    cursor: pointer;
+    transition: background var(--cc-transition), color var(--cc-transition);
+    margin: -4px -4px 0 0;
+}
+
+.cookie-close:hover {
+    background: var(--cc-hover-bg);
+    color: var(--cc-heading);
+}
+
+.cookie-close:focus-visible {
+    outline: 2px solid var(--cc-primary-bg);
+    outline-offset: 2px;
+}
+
+.cookie-close svg {
+    display: block;
+    pointer-events: none;
+}
+
+/* --------------------------------------------------------------------------
+   7. ТЕЛО БАННЕРА / BANNER BODY
+   -------------------------------------------------------------------------- */
+.cookie-body {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    min-width: 0;
+}
+
+.cookie-text {
+    font-size: 14px;
+    line-height: 1.6;
+    color: var(--cc-body);
+    margin: 0;
+}
+
+.cookie-text a {
+    color: var(--cc-heading);
+    text-decoration: underline;
+}
+
+/* --------------------------------------------------------------------------
+   8. КАТЕГОРИИ СОГЛАСИЯ / CONSENT CATEGORIES
+   -------------------------------------------------------------------------- */
+.cookie-categories {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    max-height: 300px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding-right: 4px;
+    scrollbar-width: thin;
+}
+
+.cookie-categories[hidden] {
+    display: none;
+}
+
+.cookie-category {
+    background: var(--cc-cat-bg);
+    border: 1px solid var(--cc-border);
+    border-radius: var(--cc-radius-md);
+    padding: 12px 14px;
+}
+
+.cookie-cat-head {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    cursor: pointer;
+    user-select: none;
+}
+
+.cookie-cat-head input[type="checkbox"] {
+    width: 18px;
+    height: 18px;
+    flex-shrink: 0;
+    margin: 0;
+    accent-color: var(--color-yellow, var(--cc-primary-bg));
+    cursor: pointer;
+}
+
+.cookie-cat-head input[type="checkbox"]:focus-visible {
+    outline: 2px solid var(--cc-primary-bg);
+    outline-offset: 2px;
+}
+
+.cookie-cat-head input:disabled {
+    cursor: not-allowed;
+}
+
+.cookie-cat-name {
+    font-size: 14px;
+    font-weight: 700;
+    color: var(--cc-heading);
+    flex-grow: 1;
+    min-width: 0;
+}
+
+.cookie-cat-badge {
+    font-size: 11px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    color: var(--cc-body);
+    padding: 2px 8px;
+    border-radius: var(--cc-radius-sm);
+    background: var(--cc-badge-bg);
+    white-space: nowrap;
+}
+
+.cookie-cat-desc {
+    font-size: 12px;
+    line-height: 1.5;
+    color: var(--cc-body);
+    margin: 6px 0 0 28px;
+}
+
+/* --------------------------------------------------------------------------
+   9. КНОПКИ ДЕЙСТВИЙ / ACTION BUTTONS
+   -------------------------------------------------------------------------- */
+.cookie-actions {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+}
+
+.cookie-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 12px 16px;
+    font-family: var(--font-body, var(--cc-font));
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 1.25;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    border-radius: var(--cc-radius-sm);
+    cursor: pointer;
+    border: 1px solid transparent;
+    background: none;
+    text-align: center;
+    transition: var(--transition, background var(--cc-transition), color var(--cc-transition), border-color var(--cc-transition));
+}
+
+.cookie-btn:focus-visible {
+    outline: 2px solid var(--cc-primary-bg);
+    outline-offset: 2px;
+}
+
+.cookie-btn--primary {
+    background: var(--color-yellow, var(--cc-primary-bg));
+    color: var(--cc-primary-text);
+    border-color: var(--color-yellow, var(--cc-primary-bg));
+}
+
+.cookie-btn--primary:hover {
+    background: var(--color-yellow-hover, var(--cc-primary-bg));
+    border-color: var(--color-yellow-hover, var(--cc-primary-bg));
+    filter: brightness(0.95);
+}
+
+.cookie-btn--outline {
+    background: transparent;
+    color: var(--cc-heading);
+    border-color: var(--cc-border);
+}
+
+.cookie-btn--outline:hover {
+    background: var(--cc-hover-bg);
+    border-color: var(--cc-heading);
+}
+
+.cookie-btn--link {
+    grid-column: 1 / -1;
+    background: none;
+    color: var(--cc-heading);
+    border: none;
+    padding: 6px;
+    text-decoration: underline;
+    font-weight: 500;
+    text-transform: none;
+    letter-spacing: normal;
+}
+
+.cookie-btn--link:hover {
+    color: var(--color-yellow, var(--cc-primary-bg));
+    background: none;
+}
+
+.cookie-btn[hidden] {
+    display: none;
+}
+
+/* --------------------------------------------------------------------------
+   10. ССЫЛКИ НА ДОКУМЕНТЫ / DOCUMENT LINKS
+   -------------------------------------------------------------------------- */
+.cookie-links {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 8px 16px;
+    padding-top: 12px;
+    border-top: 1px solid var(--cc-border);
+    font-size: 12px;
+}
+
+.cookie-links a {
+    color: var(--cc-body);
+    text-decoration: none;
+    transition: color var(--cc-transition);
+}
+
+.cookie-links a:hover {
+    color: var(--cc-heading);
+    text-decoration: underline;
+}
+
+.cookie-links a:focus-visible {
+    outline: 2px solid var(--cc-primary-bg);
+    outline-offset: 2px;
+    border-radius: 2px;
+}
+
+/* --------------------------------------------------------------------------
+   11. ГОРИЗОНТАЛЬНАЯ РАСКЛАДКА ПОЛОСЫ СНИЗУ (десктоп)
+       HORIZONTAL BOTTOM BAR LAYOUT (desktop)
+   -------------------------------------------------------------------------- */
+@media (min-width: 900px) {
+    .cookie-banner--bottom-bar,
+    .cookie-banner[data-cc-position="bottom-bar"] {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) minmax(240px, 300px);
+        grid-template-areas:
+            "header actions"
+            "body   actions"
+            "links  links";
+        align-items: start;
+        gap: 12px 28px;
+        padding: 20px 28px;
+    }
+
+    .cookie-banner--bottom-bar .cookie-header,
+    .cookie-banner[data-cc-position="bottom-bar"] .cookie-header {
+        grid-area: header;
+        align-items: center;
+    }
+
+    .cookie-banner--bottom-bar .cookie-body,
+    .cookie-banner[data-cc-position="bottom-bar"] .cookie-body {
+        grid-area: body;
+    }
+
+    .cookie-banner--bottom-bar .cookie-categories,
+    .cookie-banner[data-cc-position="bottom-bar"] .cookie-categories {
+        max-height: 180px;
+    }
+
+    .cookie-banner--bottom-bar .cookie-actions,
+    .cookie-banner[data-cc-position="bottom-bar"] .cookie-actions {
+        grid-area: actions;
+        align-self: center;
+    }
+
+    .cookie-banner--bottom-bar .cookie-links,
+    .cookie-banner[data-cc-position="bottom-bar"] .cookie-links {
+        grid-area: links;
+        padding-top: 10px;
+    }
+}
+
+/* --------------------------------------------------------------------------
+   12. ПЛАНШЕТЫ И МОБИЛЬНЫЕ ЭКРАНЫ / TABLETS AND MOBILE SCREENS
+   -------------------------------------------------------------------------- */
+@media (max-width: 640px) {
+    .cookie-banner,
+    .cookie-banner--bottom-right,
+    .cookie-banner--bottom-left,
+    .cookie-banner--bottom-center,
+    .cookie-banner--modal-center,
+    .cookie-banner[data-cc-position] {
+        box-sizing: border-box;
+        width: calc(100% - 24px);
+        max-width: none;
+        max-height: calc(100vh - 24px);
+        max-height: calc(100dvh - 24px);
+        padding: 18px;
+        border-radius: var(--cc-radius);
+    }
+
+    .cookie-banner--bottom-right,
+    .cookie-banner[data-cc-position="bottom-right"],
+    .cookie-banner--bottom-left,
+    .cookie-banner[data-cc-position="bottom-left"] {
+        left: 12px;
+        right: 12px;
+        bottom: 12px;
+    }
+
+    .cookie-banner--bottom-center,
+    .cookie-banner[data-cc-position="bottom-center"] {
+        --cc-enter-transform: translateY(30px);
+        --cc-open-transform: translateY(0);
+
+        left: 12px;
+        right: 12px;
+        bottom: 12px;
+    }
+
+    .cookie-banner--bottom-bar,
+    .cookie-banner[data-cc-position="bottom-bar"] {
+        --cc-enter-transform: translateY(100%);
+        --cc-open-transform: translateY(0);
+
+        left: 0;
+        right: 0;
+        bottom: 0;
+        width: 100%;
+        max-height: 80vh;
+        max-height: 80dvh;
+        padding: 16px;
+        border-radius: var(--cc-radius) var(--cc-radius) 0 0;
+    }
+
+    .cookie-banner--modal-center,
+    .cookie-banner[data-cc-position="modal-center"] {
+        --cc-enter-transform: translate(-50%, -50%) scale(0.96);
+        --cc-open-transform: translate(-50%, -50%) scale(1);
+
+        top: 50%;
+        left: 50%;
+        bottom: auto;
+        width: calc(100% - 24px);
+        max-width: none;
+    }
+
+    .cookie-title {
+        font-size: 16px;
+    }
+
+    .cookie-text {
+        font-size: 13px;
+        line-height: 1.55;
+    }
+
+    .cookie-categories {
+        max-height: 220px;
+    }
+
+    .cookie-cat-desc {
+        margin-left: 28px;
+    }
+
+    .cookie-btn {
+        padding: 11px 12px;
+        font-size: 11px;
+    }
+}
+
+@media (max-width: 380px) {
+    .cookie-actions {
+        grid-template-columns: 1fr;
+    }
+
+    .cookie-btn--link {
+        grid-column: auto;
+    }
+
+    .cookie-cat-desc {
+        margin-left: 0;
+    }
+}
+
+/* --------------------------------------------------------------------------
+   13. УЧЁТ НАСТРОЕК ДОСТУПНОСТИ / ACCESSIBILITY PREFERENCES
+   -------------------------------------------------------------------------- */
+@media (prefers-reduced-motion: reduce) {
+    .cookie-banner,
+    .cookie-backdrop,
+    .cc-backdrop,
+    .cookie-btn,
+    .cookie-close,
+    .cookie-cat-head input[type="checkbox"] {
+        transition-duration: 0.01ms !important;
+        transition-delay: 0ms !important;
+        animation-duration: 0.01ms !important;
+    }
+
+    .cookie-banner {
+        transform: none;
+    }
+
+    .cookie-banner.is-visible {
+        transform: none;
+    }
+
+    .cookie-banner--bottom-center,
+    .cookie-banner[data-cc-position="bottom-center"],
+    .cookie-banner--modal-center,
+    .cookie-banner[data-cc-position="modal-center"] {
+        transform: translate(-50%, -50%);
+    }
+}
+
+/* --------------------------------------------------------------------------
+   14. ПРИНУДИТЕЛЬНЫЕ ЦВЕТА (Windows High Contrast) / FORCED COLORS
+   -------------------------------------------------------------------------- */
+@media (forced-colors: active) {
+    .cookie-banner,
+    .cookie-category,
+    .cookie-btn {
+        border: 1px solid CanvasText;
+    }
+
+    .cookie-btn--primary {
+        background: Highlight;
+        color: HighlightText;
+    }
+}
