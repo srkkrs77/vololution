@@ -195,8 +195,19 @@ if (!function_exists('generateCsrfToken')) {
         if ($token === null) {
             $token = getRequestCsrfToken();
         }
+        if (!is_string($token) || $token === '') {
+            return false;
+        }
         $tokens = $_SESSION['csrf_tokens'] ?? [];
-        return !empty($token) && isset($tokens[$token]);
+        if (!is_array($tokens)) {
+            return false;
+        }
+        foreach (array_keys($tokens) as $savedToken) {
+            if (is_string($savedToken) && hash_equals($savedToken, $token)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     function checkCsrfToken($token = null)
@@ -207,19 +218,15 @@ if (!function_exists('generateCsrfToken')) {
 
         $action = $_REQUEST['a'] ?? 'none';
         $userId = isset($GLOBALS['modx']) && method_exists($GLOBALS['modx'], 'getLoginUserID')
-            ? $GLOBALS['modx']->getLoginUserID()
+            ? ($GLOBALS['modx']->getLoginUserID('mgr') ?: 'not logged in')
             : 'not logged in';
 
-        // Проверка Origin / Referer (Задача B)
-        // Origin / Referer check (Task B)
+        // Проверка домена отправителя / Origin & Referer host check
         $origin = $_SERVER['HTTP_ORIGIN'] ?? $_SERVER['HTTP_REFERER'] ?? '';
-        if ($origin !== '') {
-            $siteUrl = defined('MODX_SITE_URL') ? MODX_SITE_URL : '';
-            // Убираем слеш в конце для корректного сравнения
-            // Remove trailing slash for correct comparison
-            $siteUrlCheck = rtrim($siteUrl, '/');
-            
-            if ($siteUrlCheck && strpos($origin, $siteUrlCheck) !== 0) {
+        if ($origin !== '' && defined('MODX_SITE_URL')) {
+            $originHost = parse_url($origin, PHP_URL_HOST);
+            $siteHost = parse_url(MODX_SITE_URL, PHP_URL_HOST);
+            if ($originHost && $siteHost && strcasecmp($originHost, $siteHost) !== 0) {
                 if (isset($GLOBALS['modx']) && method_exists($GLOBALS['modx'], 'logEvent')) {
                     $GLOBALS['modx']->logEvent(0, 3, 'CSRF origin mismatch: ' . $origin, 'CSRF Origin Failed');
                 }
@@ -253,7 +260,7 @@ if (!function_exists('generateCsrfToken')) {
 
     function clearCsrfTokens()
     {
-        $_SESSION['csrf_tokens'] = null;
+        $_SESSION['csrf_tokens'] = [];
     }
 
     function csrfTokenField($token = null)
