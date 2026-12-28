@@ -107,25 +107,27 @@ if(!isset($database_user) || $database_user=="") {
 	}
 }
 
-// start session
-$uri = $_SERVER['REQUEST_URI'];
-$referer = isset($_SERVER['HTTP_REFERER']) ? $_SERVER['HTTP_REFERER'] : '';
+// Запуск сессии только при необходимости / Start the session only when required
+$uri = $_SERVER['REQUEST_URI'] ?? '';
+$mgrPrefix = '/' . trim(MGR_DIR, '/') . '/';
+$isManagerRequest = (strpos($uri, $mgrPrefix) !== false) || (strpos($uri, '/install/') !== false);
+$isPostRequest = (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST');
 
-// Проверяем, пришел ли запрос из админки (включая AJAX)
-$isManagerRequest = (strpos($uri, '/manager/') !== false) || (strpos($referer, '/manager/') !== false);
-
-// Проверяем, есть ли вообще куки, связанные с Evolution (авторизация)
+// Проверяем наличие активной сессионной куки CMS / Check for an active CMS session cookie
 $hasEvoCookie = false;
+$evoSessionName = isset($site_sessionname) && is_string($site_sessionname) ? $site_sessionname : '';
 foreach ($_COOKIE as $key => $val) {
-    if (strpos($key, 'evo') === 0 || $key === 'PHPSESSID') {
+    if (($evoSessionName !== '' && $key === $evoSessionName) || strpos($key, 'evo') === 0 || $key === 'PHPSESSID') {
         $hasEvoCookie = true;
         break;
     }
 }
 
-// Запускаем сессию ТОЛЬКО если это админ/установщик или авторизованный пользователь.
-// Иначе ставим NO_SESSION, чтобы Evo не ставила куки до согласия (GDPR).
-if ($isManagerRequest || $hasEvoCookie) {
+// Запускаем сессию для админки, авторизованных пользователей или отправки форм (POST).
+// Иначе ставим NO_SESSION, чтобы CMS не создавала куки гостям до согласия (GDPR).
+// Start the session for the manager, logged-in users, or form submissions (POST).
+// Otherwise define NO_SESSION so the CMS sets no cookies for guests before consent (GDPR).
+if ($isManagerRequest || $hasEvoCookie || $isPostRequest) {
     startCMSSession();
 } else {
     define('NO_SESSION', true);
