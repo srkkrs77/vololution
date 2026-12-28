@@ -4,6 +4,10 @@
 # Config (секреты)
 /manager/includes/config.inc.php
 
+# Временные файлы магазина и архивы бэкапов
+/assets/modules/store/work/
+/assets/backups/
+
 # System files
 .DS_Store
 Thumbs.db
