@@ -1,31 +1,36 @@
 <?php
 /**
- * multiTV
+ * multiTV — процессор загрузки одной записи / Load record processor.
  *
  * @category    processor
- * @version     2.0
- * @license     http://www.gnu.org/copyleft/gpl.html GNU Public License (GPL)
+ * @version     2.0.16
+ * @license     http://gnu.org GNU Public License (GPL)
  * @author      Jako (thomas.jakobi@partout.info)
- *
- * Load record processor
  */
-$rowId = isset($_POST['rowId']) ? intval($_POST['rowId']) : false;
 
-if ($rowId) {
-    $res = $modx->db->select('*', $modx->getFullTableName($settings['table']), 'id =' . $rowId);
+declare(strict_types=1);
+
+$rowId     = isset($_POST['rowId']) ? (int) $_POST['rowId'] : 0;
+$tableName = (string) ($settings['table'] ?? '');
+
+if ($rowId > 0 && $tableName !== '') {
+    $res = $modx->db->select('*', $modx->getFullTableName($tableName), 'id=' . $rowId);
     if ($modx->db->getRecordCount($res)) {
-        $row = $modx->db->getRow($res);
-        foreach ($settings['fields'] as $fieldname => $field) {
-            if ($row[$fieldname] == '' && $field['default'] != '') {
-                $field['default'] = str_replace(array('{i}', '{time}'), array($rowId, time()), $field['default']);
-                $row[$fieldname] = $field['default'];
+        $row    = (array) $modx->db->getRow($res);
+        $fields = (array) ($settings['fields'] ?? []);
+
+        foreach ($fields as $fieldname => $field) {
+            $fieldDef = is_array($field) ? $field : [];
+            $default  = (string) ($fieldDef['default'] ?? '');
+            $current  = (string) ($row[$fieldname] ?? '');
+
+            if ($current === '' && $default !== '') {
+                $row[$fieldname] = str_replace(['{i}', '{time}'], [(string) $rowId, (string) time()], $default);
             }
-            if (isset($field['type'])) {
-                switch ($field['type']) {
-                    case 'unixtime':
-                        $row[$fieldname] = ($row[$fieldname] != '0') ? $modx->toDateFormat($row[$fieldname]) : '';
-                        break;
-                }
+
+            if (($fieldDef['type'] ?? '') === 'unixtime') {
+                $val             = (string) ($row[$fieldname] ?? '');
+                $row[$fieldname] = ($val !== '' && $val !== '0') ? $modx->toDateFormat((int) $val) : '';
             }
         }
         $answer = $row;

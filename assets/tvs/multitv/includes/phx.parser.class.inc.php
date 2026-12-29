@@ -1,534 +1,686 @@
 <?php
+/**
+ * PHx (Placeholders Xtended) — парсер модификаторов плейсхолдеров для multiTV.
+ * PHx (Placeholders Xtended) — placeholder modifier parser for multiTV.
+ *
+ * Адаптировано для Evolution CMS / VoloLution CMS и PHP 8.5+.
+ * Adapted for Evolution CMS / VoloLution CMS and PHP 8.5+.
+ *
+ * @version 2.1.4
+ * @author  Armand "bS" Pondman (apondman@zerobarrier.nl)
+ */
 
-/* ####
-  #
-  #	Name: PHx (Placeholders Xtended)
-  #	Version: 2.1.3
-  #	Modified by Nick to include external files
-  #	Author: Armand "bS" Pondman (apondman@zerobarrier.nl)
-  #	Date: July 13, 2007
-  #
-  #### */
+declare(strict_types=1);
 
 class PHxParser
 {
+    /** @var array<string, mixed> Плейсхолдеры парсера / Parser placeholders */
+    public array $placeholders = [];
 
-    var $placeholders = array();
+    /** @var string Имя парсера / Parser name */
+    public string $name = 'PHx';
 
-    function __construct($debug = 0, $maxpass = 50)
+    /** @var string Версия парсера / Parser version */
+    public string $version = '2.1.4';
+
+    /** @var array<string, mixed> Данные текущего пользователя / Current user info */
+    public array $user = [];
+
+    /** @var array<string, array<string, mixed>> Внутренний кэш / Internal cache */
+    public array $cache = [];
+
+    /** @var array<int, array<int, string>> Маски неактивных скобок / Safe-tag masks */
+    public array $safetags = [];
+
+    /** @var array<int, string> Журнал отладки / Debug log lines */
+    public array $console = [];
+
+    /** @var int Флаг режима отладки / Debug mode flag */
+    public int $debug = 0;
+
+    /** @var bool Флаг записи в лог / Flag indicating log entries exist */
+    public bool $debugLog = false;
+
+    /** @var int Текущий проход парсера / Current parsing pass */
+    public int $curPass = 0;
+
+    /** @var int Максимум проходов парсера / Maximum parsing passes */
+    public int $maxPasses = 50;
+
+    /** @var array<string, mixed> Кэш сниппетов / Snippet swap cache */
+    public array $swapSnippetCache = [];
+
+    /**
+     * Конструктор / Constructor.
+     *
+     * @param int|string $debug   Включить отладку / Enable debug mode
+     * @param int|string $maxpass Максимум проходов / Max parsing passes
+     */
+    public function __construct($debug = 0, $maxpass = 50)
     {
         global $modx;
 
-        $this->name = "PHx";
-        $this->version = "2.1.3";
-        $this->user["mgrid"] = isset($_SESSION['mgrInternalKey']) ? intval($_SESSION['mgrInternalKey']) : '';
-        $this->user["usrid"] = isset($_SESSION['webInternalKey']) ? intval($_SESSION['webInternalKey']) : '';
-        $this->user["id"] = ($this->user["usrid"] > 0) ? (-$this->user["usrid"]) : $this->user["mgrid"];
-        $this->cache["cm"] = array();
-        $this->cache["ui"] = array();
-        $this->cache["mo"] = array();
+        $this->name          = 'PHx';
+        $this->version       = '2.1.4';
+        $this->user['mgrid'] = isset($_SESSION['mgrInternalKey']) ? (int) $_SESSION['mgrInternalKey'] : 0;
+        $this->user['usrid'] = isset($_SESSION['webInternalKey']) ? (int) $_SESSION['webInternalKey'] : 0;
+        $this->user['id']    = ($this->user['usrid'] > 0) ? (-$this->user['usrid']) : $this->user['mgrid'];
+
+        $this->cache['cm'] = [];
+        $this->cache['ui'] = [];
+        $this->cache['mo'] = [];
+
         $this->safetags[0][0] = '~(?<![\[]|^\^)\[(?=[^\+\*\(\[]|$)~s';
         $this->safetags[0][1] = '~(?<=[^\+\*\)\]]|^)\](?=[^\]]|$)~s';
         $this->safetags[1][0] = '&_PHX_INTERNAL_091_&';
         $this->safetags[1][1] = '&_PHX_INTERNAL_093_&';
         $this->safetags[2][0] = '[';
         $this->safetags[2][1] = ']';
-        $this->console = array();
-        $this->debug = ($debug != '') ? $debug : 0;
-        $this->debugLog = false;
-        $this->curPass = 0;
-        $this->maxPasses = ($maxpass != '') ? $maxpass : 50;
-        $this->swapSnippetCache = array();
-        $modx->setPlaceholder("phx", "&_PHX_INTERNAL_&");
+
+        $this->console          = [];
+        $this->debug            = ($debug !== '' && $debug !== null) ? (int) $debug : 0;
+        $this->debugLog         = false;
+        $this->curPass          = 0;
+        $this->maxPasses        = ($maxpass !== '' && $maxpass !== null) ? (int) $maxpass : 50;
+        $this->swapSnippetCache = [];
+
+        if (isset($modx) && is_object($modx)) {
+            $modx->setPlaceholder('phx', '&_PHX_INTERNAL_&');
+        }
     }
 
-    // Plugin event hook for MODx
-    function OnParseDocument()
+    /**
+     * Событие плагина MODX / Plugin event hook for MODX.
+     *
+     * @return void
+     */
+    public function OnParseDocument(): void
     {
         global $modx;
-        // Get document output from MODx
-        $template = $modx->documentOutput;
-        // To the parse cave .. let's go! *insert batman tune here*
-        $template = $this->Parse($template);
-        // Set processed document output in MODx
-        $modx->documentOutput = $template;
+        $template             = (string) ($modx->documentOutput ?? '');
+        $modx->documentOutput = $this->Parse($template);
     }
 
-    // Parser: Preparation, cleaning and checkup
-    function Parse($template = '')
+    /**
+     * Основной цикл разбора шаблона / Preparation, cleaning and parsing.
+     *
+     * @param  string|null $template Исходный шаблон / Source template
+     * @return string
+     */
+    public function Parse($template = ''): string
     {
         global $modx;
-        // If we already reached max passes don't get at it again.
-        if ($this->curPass == $this->maxPasses)
+
+        $template = (string) ($template ?? '');
+
+        if ($this->curPass >= $this->maxPasses) {
             return $template;
-        // Set template pre-process hash
-        $st = md5($template);
-        // Replace non-call characters in the template: [, ]
-        $template = preg_replace($this->safetags[0], $this->safetags[1], $template);
-        // To the parse mobile.. let's go! *insert batman tune here*
+        }
+
+        $st       = md5($template);
+        $template = (string) preg_replace($this->safetags[0], $this->safetags[1], $template);
         $template = $this->ParseValues($template);
-        // clean up unused placeholders that have modifiers attached (MODx can't clean them)
+
         preg_match_all('~\[(\+|\*|\()([^:\+\[\]]+)([^\[\]]*?)(\1|\))\]~s', $template, $matches);
-        if ($matches[0]) {
+        if (!empty($matches[0])) {
             $template = str_replace($matches[0], '', $template);
             $this->Log("Cleaning unsolved tags: \n" . implode("\n", $matches[2]));
         }
-        // Restore non-call characters in the template: [, ]
+
         $template = str_replace($this->safetags[1], $this->safetags[2], $template);
-        // Set template post-process hash
-        $et = md5($template);
-        // If template has changed, parse it once more...
-        if ($st != $et)
+        $et       = md5($template);
+
+        if ($st !== $et) {
             $template = $this->Parse($template);
-        // Write an event log if debugging is enabled and there is something to log
+        }
+
         if ($this->debug && $this->debugLog) {
             $modx->logEvent($this->curPass, 1, $this->createEventLog(), $this->name . ' ' . $this->version);
             $this->debugLog = false;
         }
-        // Return the processed template
+
         return $template;
     }
 
-    // Parser: Tag detection and replacements
-    function ParseValues($template = '')
+    /**
+     * Поиск и замена тегов в шаблоне / Tag detection and replacements.
+     *
+     * @param  string|null $template Шаблон / Template
+     * @return string
+     */
+    public function ParseValues($template = ''): string
     {
         global $modx;
 
-        $this->curPass = $this->curPass + 1;
+        $template = (string) ($template ?? '');
+        $this->curPass++;
         $st = md5($template);
 
-        //$this->LogSource($template);
         $this->LogPass();
 
-        // MODx Chunks
-        $this->Log("MODx Chunks -> Merging all chunk tags");
-        $template = $modx->mergeChunkContent($template);
+        // Чанки MODX / MODX Chunks
+        $this->Log('MODx Chunks -> Merging all chunk tags');
+        $template = (string) $modx->mergeChunkContent($template);
 
-        // MODx Snippets
-        // if (preg_match_all('~\[(\[|!)([^\[]*?)(!|\])\]~s', $template, $matches)) {
+        // Сниппеты MODX / MODX Snippets
         if (preg_match_all('~\[(\[)([^\[]*?)(\])\]~s', $template, $matches)) {
-            $count = count($matches[0]);
-            $var_search = array();
-            $var_replace = array();
+            $count       = count($matches[0]);
+            $var_search  = [];
+            $var_replace = [];
 
-            // for each detected snippet
             for ($i = 0; $i < $count; $i++) {
-                $snippet = $matches[2][$i]; // snippet call
-                $this->Log("MODx Snippet -> " . $snippet);
+                $snippet = $matches[2][$i];
+                $this->Log('MODx Snippet -> ' . $snippet);
 
-                // Let MODx evaluate snippet
-                $replace = $modx->evalSnippets("[[" . $snippet . "]]");
+                $replace = (string) $modx->evalSnippets('[[' . $snippet . ']]');
                 $this->LogSnippet($replace);
 
-                // Replace values
-                $var_search[] = $matches[0][$i];
+                $var_search[]  = $matches[0][$i];
                 $var_replace[] = $replace;
             }
             $template = str_replace($var_search, $var_replace, $template);
         }
 
-        // PHx / MODx Tags
+        // Теги PHx и MODX / PHx / MODX Tags
         if (preg_match_all('~\[(\+|\*|\()([^:\+\[\]]+)([^\[\]]*?)(\1|\))\]~s', $template, $matches)) {
+            $count       = count($matches[0]);
+            $var_search  = [];
+            $var_replace = [];
 
-            //$matches[0] // Complete string that's need to be replaced
-            //$matches[1] // Type
-            //$matches[2] // The placeholder(s)
-            //$matches[3] // The modifiers
-            //$matches[4] // Type (end character)
-
-            $count = count($matches[0]);
-            $var_search = array();
-            $var_replace = array();
             for ($i = 0; $i < $count; $i++) {
-                $replace = NULL;
-                $match = $matches[0][$i];
-                $type = $matches[1][$i];
-                $type_end = $matches[4][$i];
-                $input = $matches[2][$i];
-                $modifiers = $matches[3][$i];
+                $replace      = '';
+                $match        = $matches[0][$i];
+                $type         = $matches[1][$i];
+                $input        = $matches[2][$i];
+                $modifiers    = $matches[3][$i];
                 $var_search[] = $match;
+
                 switch ($type) {
-                    // Document / Template Variable eXtended
-                    case "*":
-                        $this->Log("MODx TV/DV: " . $input);
-                        $input = $modx->mergeDocumentContent("[*" . $input . "*]");
+                    case '*':
+                        $this->Log('MODx TV/DV: ' . $input);
+                        $input   = (string) $modx->mergeDocumentContent('[*' . $input . '*]');
                         $replace = $this->Filter($input, $modifiers);
                         break;
-                    // MODx Setting eXtended
-                    case "(":
-                        $this->Log("MODx Setting variable: " . $input);
-                        $input = $modx->mergeSettingsContent("[(" . $input . ")]");
+
+                    case '(':
+                        $this->Log('MODx Setting variable: ' . $input);
+                        $input   = (string) $modx->mergeSettingsContent('[(' . $input . ')]');
                         $replace = $this->Filter($input, $modifiers);
                         break;
-                    // MODx Placeholder eXtended
+
                     default:
-                        $this->Log("MODx / PHx placeholder variable: " . $input);
-                        // Check if placeholder is set
+                        $this->Log('MODx / PHx placeholder variable: ' . $input);
                         if (!array_key_exists($input, $this->placeholders) && !array_key_exists($input, $modx->placeholders)) {
-                            // not set so try again later.
                             $replace = $match;
                             $this->Log("  |--- Skipping - hasn't been set yet.");
                         } else {
-                            // is set, get value and run filter
-                            $input = $this->getPHxVariable($input);
+                            $input   = $this->getPHxVariable($input);
                             $replace = $this->Filter($input, $modifiers);
                         }
                         break;
                 }
-                $var_replace[] = $replace;
+                $var_replace[] = (string) ($replace ?? '');
             }
             $template = str_replace($var_search, $var_replace, $template);
         }
-        // Post-process template hash
+
         $et = md5($template);
 
-        // Log an event if this was the maximum pass
-        if ($this->curPass == $this->maxPasses)
-            $this->Log("Max passes reached. infinite loop protection so exiting.\n If you need the extra passes set the max passes to the highest count of nested tags in your template.");
-        // If this pass is not at maximum passes and the template hash is not the same, get at it again.
-        if (($this->curPass < $this->maxPasses) && ($st != $et))
+        if ($this->curPass === $this->maxPasses) {
+            $this->Log('Max passes reached. Infinite loop protection so exiting.');
+        }
+
+        if (($this->curPass < $this->maxPasses) && ($st !== $et)) {
             $template = $this->ParseValues($template);
+        }
 
         return $template;
     }
 
-    // Parser: modifier detection and eXtended processing if needed
-    function Filter($input, $modifiers)
+    /**
+     * Применить цепочку модификаторов / Modifier detection and processing.
+     *
+     * @param  mixed  $input     Входное значение / Input value
+     * @param  string $modifiers Строка модификаторов / Modifiers string
+     * @return string
+     */
+    public function Filter($input, string $modifiers): string
     {
         global $modx;
-        $output = $input;
+
+        $output = (string) ($input ?? '');
         $this->Log("  |--- Input = '" . $output . "'");
+
         if (preg_match_all('~:([^:=]+)(?:=`(.*?)`(?=:[^:=]+|$))?~s', $modifiers, $matches)) {
-            $modifier_cmd = $matches[1]; // modifier command
-            $modifier_value = $matches[2]; // modifier value
-            $count = count($modifier_cmd);
-            $condition = array();
+            $modifier_cmd   = $matches[1];
+            $modifier_value = $matches[2];
+            $count          = count($modifier_cmd);
+            $condition      = [];
+
             for ($i = 0; $i < $count; $i++) {
-                $output = trim($output);
-                $this->Log("  |--- Modifier = '" . $modifier_cmd[$i] . "'");
-                if ($modifier_value[$i] != '')
-                    $this->Log("  |--- Options = '" . $modifier_value[$i] . "'");
-                switch ($modifier_cmd[$i]) {
-                    #####  Conditional Modifiers
-                    case "input":
-                    case "if":
-                        $output = $modifier_value[$i];
+                $output = trim((string) ($output ?? ''));
+                $cmd    = $modifier_cmd[$i];
+                $val    = (string) ($modifier_value[$i] ?? '');
+
+                $this->Log("  |--- Modifier = '" . $cmd . "'");
+                if ($val !== '') {
+                    $this->Log("  |--- Options = '" . $val . "'");
+                }
+
+                switch ($cmd) {
+                    // Условные модификаторы / Conditional Modifiers
+                    case 'input':
+                    case 'if':
+                        $output = $val;
                         break;
-                    case "equals":
-                    case "is":
-                    case "eq":
-                        $condition[] = intval(($output == $modifier_value[$i]));
+                    case 'equals':
+                    case 'is':
+                    case 'eq':
+                        $condition[] = (int) ($output == $val);
                         break;
-                    case "notequals":
-                    case "isnot":
-                    case "isnt":
-                    case "ne":
-                        $condition[] = intval(($output != $modifier_value[$i]));
+                    case 'notequals':
+                    case 'isnot':
+                    case 'isnt':
+                    case 'ne':
+                        $condition[] = (int) ($output != $val);
                         break;
-                    case "isgreaterthan":
-                    case "isgt":
-                    case "eg":
-                        $condition[] = intval(($output >= $modifier_value[$i]));
+                    case 'isgreaterthan':
+                    case 'isgt':
+                    case 'eg':
+                        $condition[] = (int) ($output >= $val);
                         break;
-                    case "islowerthan":
-                    case "islt":
-                    case "el":
-                        $condition[] = intval(($output <= $modifier_value[$i]));
+                    case 'islowerthan':
+                    case 'islt':
+                    case 'el':
+                        $condition[] = (int) ($output <= $val);
                         break;
-                    case "greaterthan":
-                    case "gt":
-                        $condition[] = intval(($output > $modifier_value[$i]));
+                    case 'greaterthan':
+                    case 'gt':
+                        $condition[] = (int) ($output > $val);
                         break;
-                    case "lowerthan":
-                    case "lt":
-                        $condition[] = intval(($output < $modifier_value[$i]));
+                    case 'lowerthan':
+                    case 'lt':
+                        $condition[] = (int) ($output < $val);
                         break;
-                    // Is Member Of  (same as inrole but this one can be stringed as a conditional)
-                    case "isinrole":
-                    case "ir":
-                    case "memberof":
-                    case "mo":
-                        if ($output == "&_PHX_INTERNAL_&")
-                            $output = $this->user["id"];
-                        $grps = (strlen($modifier_value) > 0) ? explode(",", $modifier_value[$i]) : array();
-                        $condition[] = intval($this->isMemberOfWebGroupByUserId($output, $grps));
+                    case 'isinrole':
+                    case 'ir':
+                    case 'memberof':
+                    case 'mo':
+                        if ($output === '&_PHX_INTERNAL_&') {
+                            $output = $this->user['id'];
+                        }
+                        $grps        = ($val !== '') ? explode(',', $val) : [];
+                        $condition[] = (int) $this->isMemberOfWebGroupByUserId($output, $grps);
                         break;
-                    case "or":
-                        $condition[] = "||";
+                    case 'or':
+                        $condition[] = '||';
                         break;
-                    case "and":
-                        $condition[] = "&&";
+                    case 'and':
+                        $condition[] = '&&';
                         break;
-                    case "show":
+                    case 'show':
                         $conditional = implode(' ', $condition);
-                        $isvalid = intval(eval("return (" . $conditional . ");"));
+                        $isvalid     = ($conditional !== '') ? (int) eval('return (' . $conditional . ');') : 0;
                         if (!$isvalid) {
-                            $output = NULL;
-                        }
-                    case "then":
-                        $conditional = implode(' ', $condition);
-                        $isvalid = intval(eval("return (" . $conditional . ");"));
-                        if ($isvalid) {
-                            $output = $modifier_value[$i];
-                        } else {
-                            $output = NULL;
+                            $output = '';
                         }
                         break;
-                    case "else":
+                    case 'then':
                         $conditional = implode(' ', $condition);
-                        $isvalid = intval(eval("return (" . $conditional . ");"));
+                        $isvalid     = ($conditional !== '') ? (int) eval('return (' . $conditional . ');') : 0;
+                        $output      = $isvalid ? $val : '';
+                        break;
+                    case 'else':
+                        $conditional = implode(' ', $condition);
+                        $isvalid     = ($conditional !== '') ? (int) eval('return (' . $conditional . ');') : 0;
                         if (!$isvalid) {
-                            $output = $modifier_value[$i];
+                            $output = $val;
                         }
                         break;
-                    case "select":
-                        $raw = explode("&", $modifier_value[$i]);
-                        $map = array();
-                        for ($m = 0; $m < (count($raw)); $m++) {
-                            $mi = explode("=", $raw[$m]);
-                            $map[$mi[0]] = $mi[1];
+                    case 'select':
+                        $raw = explode('&', $val);
+                        $map = [];
+                        foreach ($raw as $item) {
+                            $mi = explode('=', $item, 2);
+                            if (isset($mi[1])) {
+                                $map[$mi[0]] = $mi[1];
+                            }
                         }
-                        $output = $map[$output];
+                        $output = $map[(string) $output] ?? '';
+                        break;
+                    // Строковые модификаторы / String Modifiers
+                    case 'lcase':
+                        $output = strtolower((string) $output);
+                        break;
+                    case 'ucase':
+                        $output = strtoupper((string) $output);
+                        break;
+                    case 'ucfirst':
+                        $output = ucfirst((string) $output);
+                        break;
+                    case 'htmlent':
+                        $charset = (string) ($modx->config['etomite_charset'] ?? ($modx->config['modx_charset'] ?? 'UTF-8'));
+                        $output  = htmlentities((string) $output, ENT_QUOTES, $charset);
+                        break;
+                    case 'esc':
+                        $output = (string) preg_replace('/&amp;(#[0-9]+|[a-z]+);/i', '&$1;', htmlspecialchars((string) $output, ENT_QUOTES, 'UTF-8'));
+                        $output = str_replace(['[', ']', '`'], ['&#91;', '&#93;', '&#96;'], $output);
+                        break;
+                    case 'strip':
+                        $output = (string) preg_replace('~([\n\r\t\s]+)~', ' ', (string) $output);
+                        break;
+                    case 'notags':
+                        $output = strip_tags((string) $output);
+                        break;
+                    case 'length':
+                    case 'len':
+                        $output = (string) strlen((string) $output);
+                        break;
+                    case 'reverse':
+                        $output = strrev((string) $output);
+                        break;
+                    case 'wordwrap':
+                        $wrapat = (int) $val > 0 ? (int) $val : 70;
+                        $output = (string) preg_replace('~([^\s]{' . $wrapat . '})(?=[^\s])~u', '$1 ', (string) $output);
+                        break;
+                    case 'limit':
+                        $limit  = (int) $val > 0 ? (int) $val : 100;
+                        $output = substr((string) $output, 0, $limit);
                         break;
 
-                    #####  String Modifiers
-                    case "lcase":
-                        $output = strtolower($output);
+                    // Специальные функции / Special functions
+                    case 'math':
+                        $filter = (string) preg_replace('~([a-zA-Z\n\r\t\s])~', '', $val);
+                        $filter = str_replace('?', (string) $output, $filter);
+                        $output = ($filter !== '') ? (string) eval('return ' . $filter . ';') : '';
                         break;
-                    case "ucase":
-                        $output = strtoupper($output);
+                    case 'ifempty':
+                        if (empty($output)) {
+                            $output = $val;
+                        }
                         break;
-                    case "ucfirst":
-                        $output = ucfirst($output);
+                    case 'nl2br':
+                        $output = nl2br((string) $output);
                         break;
-                    case "htmlent":
-                        $output = htmlentities($output, ENT_QUOTES, $modx->config['etomite_charset']);
+                    case 'date':
+                        $output = $this->formatStrftimeCompat($val, (int) $output);
                         break;
-                    case "esc":
-                        $output = preg_replace("/&amp;(#[0-9]+|[a-z]+);/i", "&$1;", htmlspecialchars($output));
-                        $output = str_replace(array("[", "]", "`"), array("&#91;", "&#93;", "&#96;"), $output);
-                        break;
-                    case "strip":
-                        $output = preg_replace("~([\n\r\t\s]+)~", " ", $output);
-                        break;
-                    case "notags":
-                        $output = strip_tags($output);
-                        break;
-                    case "length":
-                    case "len":
-                        $output = strlen($output);
-                        break;
-                    case "reverse":
-                        $output = strrev($output);
-                        break;
-                    case "wordwrap": // default: 70
-			$wrapat = intval($modifier_value[$i]) ? intval($modifier_value[$i]) : 70;
-			$output = preg_replace("~([^\s]{" .$wrapat. "})(?=[^\s])~u","$1 ",$output);
-                        break;
-                    case "limit": // default: 100
-                        $limit = intval($modifier_value[$i]) ? intval($modifier_value[$i]) : 100;
-                        $output = substr($output, 0, $limit);
-                        break;
-
-                    #####  Special functions
-                    case "math":
-                        $filter = preg_replace("~([a-zA-Z\n\r\t\s])~", "", $modifier_value[$i]);
-                        $filter = str_replace("?", $output, $filter);
-                        $output = eval("return " . $filter . ";");
-                        break;
-                    case "ifempty":
-                        if (empty($output))
-                            $output = $modifier_value[$i];
-                        break;
-                    case "nl2br":
-                        $output = nl2br($output);
-                        break;
-                    case "date":
-                        $output = strftime($modifier_value[$i], 0 + $output);
-                        break;
-                    case "set":
+                    case 'set':
                         $c = $i + 1;
-                        if ($count > $c && $modifier_cmd[$c] == "value")
-                            $output = preg_replace("~([^a-zA-Z0-9])~", "", $modifier_value[$i]);
-                        break;
-                    case "value":
-                        if ($i > 0 && $modifier_cmd[$i - 1] == "set") {
-                            $modx->setPlaceholder("phx." . $output, $modifier_value[$i]);
+                        if ($count > $c && $modifier_cmd[$c] === 'value') {
+                            $output = (string) preg_replace('~([^a-zA-Z0-9])~', '', $val);
                         }
-                        $output = NULL;
                         break;
-                    case "md5":
-                        $output = md5($output);
+                    case 'value':
+                        if ($i > 0 && $modifier_cmd[$i - 1] === 'set') {
+                            $modx->setPlaceholder('phx.' . $output, $val);
+                        }
+                        $output = '';
                         break;
-                    case "userinfo":
-                        if ($output == "&_PHX_INTERNAL_&")
-                            $output = $this->user["id"];
-                        $output = $this->ModUser($output, $modifier_value[$i]);
+                    case 'md5':
+                        $output = md5((string) $output);
                         break;
-                    case "inrole": // deprecated
-                        if ($output == "&_PHX_INTERNAL_&")
-                            $output = $this->user["id"];
-                        $grps = (strlen($modifier_value) > 0) ? explode(",", $modifier_value[$i]) : array();
-                        $output = intval($this->isMemberOfWebGroupByUserId($output, $grps));
+                    case 'userinfo':
+                        if ($output === '&_PHX_INTERNAL_&') {
+                            $output = $this->user['id'];
+                        }
+                        $output = (string) $this->ModUser($output, $val);
+                        break;
+                    case 'inrole':
+                        if ($output === '&_PHX_INTERNAL_&') {
+                            $output = $this->user['id'];
+                        }
+                        $grps   = ($val !== '') ? explode(',', $val) : [];
+                        $output = (string) ((int) $this->isMemberOfWebGroupByUserId($output, $grps));
                         break;
                     default:
-                        if (!array_key_exists($modifier_cmd[$i], $this->cache["cm"])) {
-                            $sql = "SELECT snippet FROM " . $modx->getFullTableName("site_snippets") . " WHERE " . $modx->getFullTableName("site_snippets") . ".name='phx:" . $modifier_cmd[$i] . "';";
-                            $result = $modx->db->query($sql);
-                            if ($modx->db->getRecordCount($result) == 1) {
+                        $cm = '';
+                        if (!array_key_exists($cmd, $this->cache['cm'])) {
+                            $escapedCmd = $modx->db->escape('phx:' . $cmd);
+                            $tbl        = $modx->getFullTableName('site_snippets');
+                            $sql        = "SELECT snippet FROM {$tbl} WHERE {$tbl}.name='{$escapedCmd}';";
+                            $result     = $modx->db->query($sql);
+                            if ($modx->db->getRecordCount($result) === 1) {
                                 $row = $modx->db->getRow($result);
-                                $cm = $this->cache["cm"][$modifier_cmd[$i]] = $row["snippet"];
-                                $this->Log("  |--- DB -> Custom Modifier");
-                            } else if ($modx->db->getRecordCount($result) == 0) { // If snippet not found, look in the modifiers folder
-                                $filename = MODX_BASE_PATH . 'assets/plugins/phx/modifiers/' . $modifier_cmd[$i] . '.phx.php';
-                                if (@file_exists($filename)) {
-                                    $file_contents = @file_get_contents($filename);
-                                    $file_contents = str_replace('<?php', '', $file_contents);
-                                    $file_contents = str_replace('?' . '>', '', $file_contents);
-                                    $file_contents = str_replace('<' . '?', '', $file_contents);
-                                    $cm = $this->cache["cm"][$modifier_cmd[$i]] = $file_contents;
+                                $cm  = $this->cache['cm'][$cmd] = (string) ($row['snippet'] ?? '');
+                                $this->Log('  |--- DB -> Custom Modifier');
+                            } elseif ($modx->db->getRecordCount($result) === 0) {
+                                $filename = MODX_BASE_PATH . 'assets/plugins/phx/modifiers/' . $cmd . '.phx.php';
+                                if (is_file($filename)) {
+                                    $file_contents = (string) file_get_contents($filename);
+                                    $file_contents = str_replace(['<?php', '?>', '<?'], '', $file_contents);
+                                    $cm            = $this->cache['cm'][$cmd] = $file_contents;
                                     $this->Log("  |--- File ($filename) -> Custom Modifier");
                                 }
                             }
                         } else {
-                            $cm = $this->cache["cm"][$modifier_cmd[$i]];
-                            $this->Log("  |--- Cache -> Custom Modifier");
+                            $cm = (string) $this->cache['cm'][$cmd];
+                            $this->Log('  |--- Cache -> Custom Modifier');
                         }
-                        ob_start();
-                        $options = $modifier_value[$i];
-                        $custom = eval($cm);
-                        $msg = ob_get_contents();
-                        $output = $msg . $custom;
-                        ob_end_clean();
+                        if ($cm !== '') {
+                            ob_start();
+                            $options = $val;
+                            $custom  = eval($cm);
+                            $msg     = (string) ob_get_clean();
+                            $output  = $msg . (string) ($custom ?? '');
+                        }
                         break;
                 }
-                if (count($condition))
+
+                if ($condition !== []) {
                     $this->Log("  |--- Condition = '" . $condition[count($condition) - 1] . "'");
+                }
                 $this->Log("  |--- Output = '" . $output . "'");
             }
         }
-        return $output;
+
+        return (string) ($output ?? '');
     }
 
-    // Event logging (debug)
-    function createEventLog()
+    /**
+     * Замена устаревшей strftime() для PHP 8.1+ / Replacement for deprecated strftime() on PHP 8.1+.
+     *
+     * @param  string $format    Формат даты / Date format
+     * @param  int    $timestamp Метка времени Unix / Unix timestamp
+     * @return string
+     */
+    private function formatStrftimeCompat(string $format, int $timestamp): string
     {
-        if ($this->console) {
-            $console = implode("\n", $this->console);
-            $this->console = array();
-            return '<pre style="overflow: auto;"> ' . $console . ' </pre>';
-        } else {
+        if ($format === '') {
             return '';
         }
+
+        $map = [
+            '%d' => 'd',
+            '%e' => 'j',
+            '%m' => 'm',
+            '%Y' => 'Y',
+            '%y' => 'y',
+            '%H' => 'H',
+            '%I' => 'h',
+            '%M' => 'i',
+            '%S' => 's',
+            '%p' => 'A',
+            '%P' => 'a',
+            '%a' => 'D',
+            '%A' => 'l',
+            '%b' => 'M',
+            '%B' => 'F',
+            '%j' => 'z',
+            '%W' => 'W',
+            '%w' => 'w',
+            '%Z' => 'T',
+            '%%' => '%',
+        ];
+
+        $dateFormat = strtr($format, $map);
+
+        return date($dateFormat, $timestamp);
     }
 
-    // Returns a cleaned string escaping the HTML and special MODx characters
-    function LogClean($string)
+    /**
+     * Сформировать HTML-лог отладки / Build debug event log.
+     *
+     * @return string
+     */
+    public function createEventLog(): string
     {
-        $string = preg_replace("/&amp;(#[0-9]+|[a-z]+);/i", "&$1;", htmlspecialchars($string));
-        $string = str_replace(array("[", "]", "`"), array("&#91;", "&#93;", "&#96;"), $string);
-        return $string;
+        if ($this->console !== []) {
+            $console       = implode("\n", $this->console);
+            $this->console = [];
+            return '<pre style="overflow: auto;"> ' . $console . ' </pre>';
+        }
+
+        return '';
     }
 
-    // Simple log entry
-    function Log($string)
+    /**
+     * Экранировать строку для лога / Clean string for debug log.
+     *
+     * @param  string|null $string Исходная строка / Source string
+     * @return string
+     */
+    public function LogClean($string): string
+    {
+        $string = (string) preg_replace('/&amp;(#[0-9]+|[a-z]+);/i', '&$1;', htmlspecialchars((string) ($string ?? ''), ENT_QUOTES, 'UTF-8'));
+        return str_replace(['[', ']', '`'], ['&#91;', '&#93;', '&#96;'], $string);
+    }
+
+    /**
+     * Добавить запись в лог / Add log entry.
+     *
+     * @param  string $string Текст сообщения / Message
+     * @return void
+     */
+    public function Log(string $string): void
     {
         if ($this->debug) {
-            $this->debugLog = true;
-            $this->console[] = (count($this->console) + 1 - $this->curPass) . " [" . strftime("%H:%M:%S", time()) . "] " . $this->LogClean($string);
+            $this->debugLog  = true;
+            $this->console[] = (count($this->console) + 1 - $this->curPass) . ' [' . date('H:i:s') . '] ' . $this->LogClean($string);
         }
     }
 
-    // Log snippet output
-    function LogSnippet($string)
+    /**
+     * Записать вывод сниппета в лог / Log snippet output.
+     *
+     * @param  string $string Вывод сниппета / Snippet output
+     * @return void
+     */
+    public function LogSnippet(string $string): void
     {
         if ($this->debug) {
-            $this->debugLog = true;
-            $this->console[] = (count($this->console) + 1 - $this->curPass) . " [" . strftime("%H:%M:%S", time()) . "] " . "  |--- Returns: <div style='margin: 10px;'>" . $this->LogClean($string) . "</div>";
+            $this->debugLog  = true;
+            $this->console[] = (count($this->console) + 1 - $this->curPass) . ' [' . date('H:i:s') . "]   |--- Returns: <div style='margin: 10px;'>" . $this->LogClean($string) . '</div>';
         }
     }
 
-    // Log pass
-    function LogPass()
+    /**
+     * Зафиксировать проход парсера в логе / Log parsing pass.
+     *
+     * @return void
+     */
+    public function LogPass(): void
     {
-        $this->console[] = "<div style='margin: 2px; margin-top: 5px; border-bottom: 1px solid black;'>Pass " . $this->curPass . "</div>";
+        $this->console[] = "<div style='margin: 2px; margin-top: 5px; border-bottom: 1px solid black;'>Pass " . $this->curPass . '</div>';
     }
 
-    // Log pass
-    function LogSource($string)
+    /**
+     * Записать исходник в лог / Log template source.
+     *
+     * @param  string $string Исходный текст / Source text
+     * @return void
+     */
+    public function LogSource(string $string): void
     {
         $this->console[] = "<div style='margin: 2px; margin-top: 5px; border-bottom: 1px solid black;'>Source:</div>" . $this->LogClean($string);
     }
 
-    // Returns the specified field from the user record
-    // positive userid = manager, negative integer = webuser
-    function ModUser($userid, $field)
+    /**
+     * Получить поле профиля пользователя / Get specified field from user record.
+     *
+     * @param  int|string $userid ID пользователя / User ID
+     * @param  string     $field  Имя поля / Field name
+     * @return mixed
+     */
+    public function ModUser($userid, string $field)
     {
         global $modx;
-        if (!array_key_exists($userid, $this->cache["ui"])) {
-            if (intval($userid) < 0) {
-                $user = $modx->getWebUserInfo(-($userid));
-            } else {
-                $user = $modx->getUserInfo($userid);
-            }
-            $this->cache["ui"][$userid] = $user;
+
+        $uid = (int) $userid;
+        if (!array_key_exists($uid, $this->cache['ui'])) {
+            $user                    = ($uid < 0) ? $modx->getWebUserInfo(-$uid) : $modx->getUserInfo($uid);
+            $this->cache['ui'][$uid] = is_array($user) ? $user : [];
         } else {
-            $user = $this->cache["ui"][$userid];
+            $user = $this->cache['ui'][$uid];
         }
-        return $user[$field];
+
+        return $user[$field] ?? '';
     }
 
-    // Returns true if the user id is in one the specified webgroups
-    function isMemberOfWebGroupByUserId($userid = 0, $groupNames = array())
+    /**
+     * Проверить принадлежность веб-пользователя к группам / Check webgroup membership.
+     *
+     * @param  int|string        $userid     ID пользователя / User ID
+     * @param  array<int,string> $groupNames Имена групп / Group names
+     * @return bool
+     */
+    public function isMemberOfWebGroupByUserId($userid = 0, array $groupNames = []): bool
     {
         global $modx;
 
-        // if $groupNames is not an array return false
-        if (!is_array($groupNames))
+        if ($groupNames === []) {
             return false;
-
-        // if the user id is a negative number make it positive
-        if (intval($userid) < 0) {
-            $userid = -($userid);
         }
 
-        // Creates an array with all webgroups the user id is in
-        if (!array_key_exists($userid, $this->cache["mo"])) {
-            $tbl = $modx->getFullTableName("webgroup_names");
-            $tbl2 = $modx->getFullTableName("web_groups");
-            $sql = "SELECT wgn.name FROM $tbl wgn INNER JOIN $tbl2 wg ON wg.webgroup=wgn.id AND wg.webuser='" . $userid . "'";
-            $this->cache["mo"][$userid] = $grpNames = $modx->db->getColumn("name", $sql);
+        $uid = abs((int) $userid);
+
+        if (!array_key_exists($uid, $this->cache['mo'])) {
+            $tbl                      = $modx->getFullTableName('webgroup_names');
+            $tbl2                     = $modx->getFullTableName('web_groups');
+            $sql                      = "SELECT wgn.name FROM {$tbl} wgn INNER JOIN {$tbl2} wg ON wg.webgroup=wgn.id AND wg.webuser='{$uid}'";
+            $grpNames                 = $modx->db->getColumn('name', $sql);
+            $this->cache['mo'][$uid] = is_array($grpNames) ? $grpNames : [];
         } else {
-            $grpNames = $this->cache["mo"][$userid];
+            $grpNames = $this->cache['mo'][$uid];
         }
-        // Check if a supplied group matches a webgroup from the array we just created
-        foreach ($groupNames as $v)
-            if (in_array(trim($v), $grpNames))
-                return true;
 
-        // If we get here the above logic did not find a match, so return false
+        foreach ($groupNames as $v) {
+            if (in_array(trim((string) $v), $grpNames, true)) {
+                return true;
+            }
+        }
+
         return false;
     }
 
-    // Returns the value of a PHx/MODx placeholder.
-    function getPHxVariable($name)
+    /**
+     * Получить значение плейсхолдера PHx или MODX / Get PHx or MODX placeholder value.
+     *
+     * @param  string $name Имя плейсхолдера / Placeholder name
+     * @return mixed
+     */
+    public function getPHxVariable(string $name)
     {
         global $modx;
-        // Check if this variable is created by PHx
+
         if (array_key_exists($name, $this->placeholders)) {
-            // Return the value from PHx
             return $this->placeholders[$name];
-        } else {
-            // Return the value from MODx
-            return $modx->getPlaceholder($name);
+        }
+
+        return $modx->getPlaceholder($name);
+    }
+
+    /**
+     * Установить плейсхолдер PHx / Set PHx placeholder variable.
+     *
+     * @param  string $name  Имя плейсхолдера / Placeholder name
+     * @param  mixed  $value Значение / Value
+     * @return void
+     */
+    public function setPHxVariable(string $name, $value): void
+    {
+        if ($name !== 'phx') {
+            $this->placeholders[$name] = $value;
         }
     }
-
-    // Sets a placeholder variable which can only be access by PHx
-    function setPHxVariable($name, $value)
-    {
-        if ($name != "phx")
-            $this->placeholders[$name] = $value;
-    }
-
 }

@@ -1,44 +1,47 @@
 <?php
 /**
- * multiTV
+ * multiTV — процессор сортировки строк таблицы / Sort table processor.
  *
  * @category    processor
- * @version     2.0
- * @license     http://www.gnu.org/copyleft/gpl.html GNU Public License (GPL)
+ * @version     2.0.16
+ * @license     http://gnu.org GNU Public License (GPL)
  * @author      Jako (thomas.jakobi@partout.info)
- *
- * Load table processor
  */
-foreach ($settings['columns'] as $column) {
-    $columnNames[] = $column['fieldname'];
-}
 
-$id = isset($_POST['id']) ? intval($_POST['id']) : false;
-$fromPosition = isset($_POST['fromPosition']) ? intval($_POST['fromPosition']) : false;
-$toPosition = isset($_POST['toPosition']) ? intval($_POST['toPosition']) : false;
-$direction = isset($_POST['direction']) ? $_POST['direction'] : false;
-$group = isset($_POST['group']) ? intval($_POST['group']) : false;
+declare(strict_types=1);
 
-if ($id !== false && $fromPosition !== false && $toPosition !== false && $direction !== false) {
-    $res = $modx->db->select('id, menuindex', $modx->getFullTableName($settings['table']), '', $settings['configuration']['sortindex'], ($fromPosition - 1) . ',1');
-    $row = $modx->db->getRow($res);
-    $startindex = $row[$settings['configuration']['sortindex']];
-    $startid = $row['id'];
-    $res = $modx->db->select($settings['configuration']['sortindex'], $modx->getFullTableName($settings['table']), '', $settings['configuration']['sortindex'], ($toPosition - 1) . ',1');
-    $endindex = $modx->db->getValue($res);
+$id           = isset($_POST['id']) ? (int) $_POST['id'] : false;
+$fromPosition = isset($_POST['fromPosition']) ? (int) $_POST['fromPosition'] : false;
+$toPosition   = isset($_POST['toPosition']) ? (int) $_POST['toPosition'] : false;
+$direction    = isset($_POST['direction']) ? (string) $_POST['direction'] : false;
+$tableName    = (string) ($settings['table'] ?? '');
+$sortIndex    = (string) ($settings['configuration']['sortindex'] ?? '');
 
-    if ($direction == 'forward') {
-        for ($i = $startindex; $i < $endindex; $i++) {
-            $modx->db->update(array($settings['configuration']['sortindex'] => $i), $modx->getFullTableName($settings['table']), $settings['configuration']['sortindex'] . '=' . ($i + 1));
+if ($id !== false && $fromPosition !== false && $toPosition !== false && $direction !== false && $tableName !== '' && $sortIndex !== '') {
+    $fullTable = $modx->getFullTableName($tableName);
+    $res       = $modx->db->select('id, `' . $sortIndex . '`', $fullTable, '', '`' . $sortIndex . '`', max(0, $fromPosition - 1) . ',1');
+    $row       = $modx->db->getRow($res);
+
+    if (is_array($row)) {
+        $startindex = (int) ($row[$sortIndex] ?? 0);
+        $startid    = (int) ($row['id'] ?? 0);
+        $resEnd     = $modx->db->select('`' . $sortIndex . '`', $fullTable, '', '`' . $sortIndex . '`', max(0, $toPosition - 1) . ',1');
+        $endindex   = (int) $modx->db->getValue($resEnd);
+
+        if ($direction === 'forward') {
+            for ($i = $startindex; $i < $endindex; $i++) {
+                $modx->db->update([$sortIndex => $i], $fullTable, '`' . $sortIndex . '`=' . ($i + 1));
+            }
+            $modx->db->update([$sortIndex => $endindex], $fullTable, 'id=' . $startid);
+        } else {
+            for ($i = $startindex; $i > $endindex; $i--) {
+                $modx->db->update([$sortIndex => $i], $fullTable, '`' . $sortIndex . '`=' . ($i - 1));
+            }
+            $modx->db->update([$sortIndex => $endindex], $fullTable, 'id=' . $startid);
         }
-        $modx->db->update(array($settings['configuration']['sortindex'] => $endindex), $modx->getFullTableName($settings['table']), 'id=' . $startid);
-    } else {
-        for ($i = $startindex; $i > $endindex; $i--) {
-            $modx->db->update(array($settings['configuration']['sortindex'] => $i), $modx->getFullTableName($settings['table']), $settings['configuration']['sortindex'] . '=' . ($i - 1));
-        }
-        $modx->db->update(array($settings['configuration']['sortindex'] => $endindex), $modx->getFullTableName($settings['table']), 'id=' . $startid);
     }
 }
-$answer = array(
-    'sorted' => true
-);
+
+$answer = [
+    'sorted' => true,
+];

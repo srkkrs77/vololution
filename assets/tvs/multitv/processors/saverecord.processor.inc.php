@@ -1,62 +1,70 @@
 <?php
 /**
- * multiTV
+ * multiTV — процессор сохранения записи / Save record processor.
  *
  * @category    processor
- * @version     2.0
- * @license     http://www.gnu.org/copyleft/gpl.html GNU Public License (GPL)
+ * @version     2.0.16
+ * @license     http://gnu.org GNU Public License (GPL)
  * @author      Jako (thomas.jakobi@partout.info)
- *
- * Save record processor
  */
-$rowId = isset($_POST['rowId']) ? intval($_POST['rowId']) : false;
-if (function_exists('get_magic_quotes_gpc') && get_magic_quotes_gpc()) {
-    $_POST['value'] = stripslashes($_POST['value']);
-}
-$value = isset($_POST['value']) ? json_decode($_POST['value'], true) : null;
 
-// get form fields
-$formfields = array();
-foreach ($settings['form'] as $formtab) {
-    foreach ($formtab['content'] as $fieldname => $field) {
-        $formfields[$fieldname] = array_merge($settings['fields'][$fieldname], $field);
+declare(strict_types=1);
+
+$rowId     = isset($_POST['rowId']) ? (int) $_POST['rowId'] : false;
+$rawPost   = isset($_POST['value']) ? (string) $_POST['value'] : '';
+$value     = ($rawPost !== '') ? json_decode($rawPost, true) : null;
+$tableName = (string) ($settings['table'] ?? '');
+
+// Собираем поля формы / Collect form fields
+$formfields = [];
+$formTabs   = (array) ($settings['form'] ?? []);
+$baseFields = (array) ($settings['fields'] ?? []);
+
+foreach ($formTabs as $formtab) {
+    $tabContent = (array) ($formtab['content'] ?? []);
+    foreach ($tabContent as $fieldname => $field) {
+        $baseDef                  = is_array($baseFields[$fieldname] ?? null) ? $baseFields[$fieldname] : [];
+        $overrideDef              = is_array($field) ? $field : [];
+        $formfields[$fieldname]   = array_merge($baseDef, $overrideDef);
     }
 }
 
-// save form values
-if ($rowId !== false && $value) {
-    $saveValue = array();
+// Сохраняем значения / Save form values
+if ($rowId !== false && is_array($value) && $tableName !== '') {
+    $saveValue = [];
+
     foreach ($formfields as $fieldname => $field) {
-        if (isset($value[$fieldname])) {
-            $saveValue[$fieldname] = $modx->db->escape($value[$fieldname]);
-            if ($value[$fieldname] == '' && $field['default'] != '') {
-                $field['default'] = str_replace(array('{i}', '{time}'), array($rowId, $modx->toDateFormat(time())), $field['default']);
-                $saveValue[$fieldname] = $field['default'];
-            }
-            if (isset($field['type'])) {
-                switch ($field['type']) {
-                    case 'unixtime':
-                        if ($saveValue[$fieldname] != '') {
-                            $saveValue[$fieldname] = $modx->toTimeStamp($saveValue[$fieldname]);
-                        }
-                        break;
-                }
-            }
-            if (isset($field['saveaction'])) {
-                switch ($field['saveaction']) {
-                    case 'alias':
-                        if ($saveValue[$fieldname] == '' && isset($field['aliasof'])) {
-                            $saveValue[$fieldname] = $multiTV->CleanAlias($saveValue[$field['aliasof']]);
-                        }
-                        break;
-                }
-            }
+        if (!array_key_exists($fieldname, $value)) {
+            continue;
         }
+
+        $rawFieldVal = (string) ($value[$fieldname] ?? '');
+        $default     = (string) ($field['default'] ?? '');
+
+        if ($rawFieldVal === '' && $default !== '') {
+            $rawFieldVal = str_replace(
+                ['{i}', '{time}'],
+                [(string) $rowId, (string) $modx->toDateFormat(time())],
+                $default
+            );
+        }
+
+        if (($field['type'] ?? '') === 'unixtime' && $rawFieldVal !== '') {
+            $rawFieldVal = (string) $modx->toTimeStamp($rawFieldVal);
+        }
+
+        if (($field['saveaction'] ?? '') === 'alias' && $rawFieldVal === '' && !empty($field['aliasof'])) {
+            $sourceAlias = (string) ($value[(string) $field['aliasof']] ?? '');
+            $rawFieldVal = $multiTV->CleanAlias($sourceAlias);
+        }
+
+        $saveValue[$fieldname] = $modx->db->escape($rawFieldVal);
     }
-    if ($rowId) {
-        $answer = $modx->db->update($saveValue, $modx->getFullTableName($settings['table']), 'id =' . $rowId);
+
+    if ($rowId > 0) {
+        $answer = (bool) $modx->db->update($saveValue, $modx->getFullTableName($tableName), 'id=' . $rowId);
     } else {
-        $answer = (boolean)$modx->db->insert($saveValue, $modx->getFullTableName($settings['table']));
+        $answer = (bool) $modx->db->insert($saveValue, $modx->getFullTableName($tableName));
     }
 } else {
     $answer = false;

@@ -1,99 +1,108 @@
 <?php
 /**
- * multiTV
+ * multiTV — процессор загрузки данных таблицы / Load table processor.
  *
  * @category    processor
- * @version     2.0
- * @license     http://www.gnu.org/copyleft/gpl.html GNU Public License (GPL)
+ * @version     2.0.16
+ * @license     http://gnu.org GNU Public License (GPL)
  * @author      Jako (thomas.jakobi@partout.info)
- *
- * Load table processor
  */
-$columnNames = array();
-if (!$settings['configuration']['sorting'] && $settings['configuration']['sortindex']) {
+
+declare(strict_types=1);
+
+$cfg         = (array) ($settings['configuration'] ?? []);
+$columns     = (array) ($settings['columns'] ?? []);
+$tableName   = (string) ($settings['table'] ?? '');
+$columnNames = [];
+
+if (empty($cfg['sorting']) && !empty($cfg['sortindex'])) {
     $columnNames[] = 'MTV_RowId';
 }
-if ($settings['configuration']['radioTabs']) {
+if (!empty($cfg['radioTabs'])) {
     $columnNames[] = 'fieldTab';
 }
-foreach ($settings['columns'] as $column) {
-    $columnNames[] = $column['fieldname'];
+foreach ($columns as $column) {
+    if (!empty($column['fieldname'])) {
+        $columnNames[] = (string) $column['fieldname'];
+    }
 }
 
-$where = isset($settings['where']) ? $settings['where'] : '';
-$start = isset($_POST['iDisplayStart']) ? intval($_POST['iDisplayStart']) : 0;
-$length = isset($_POST['iDisplayLength']) ? intval($_POST['iDisplayLength']) : 10;
-$search = isset($_POST['sSearch']) ? $modx->db->escape($_POST['sSearch']) : '';
-$sortby = isset($_POST['iSortCol_0']) ? intval(intval($_POST['iSortCol_0'])) : 1;
-$sortdir = (isset($_POST['sSortDir_0']) && strtolower($_POST['sSortDir_0']) == 'asc') ? 'ASC' : 'DESC';
+$where   = (string) ($settings['where'] ?? '');
+$start   = isset($_POST['iDisplayStart']) ? max(0, (int) $_POST['iDisplayStart']) : 0;
+$length  = isset($_POST['iDisplayLength']) ? (int) $_POST['iDisplayLength'] : 10;
+$search  = isset($_POST['sSearch']) ? $modx->db->escape((string) $_POST['sSearch']) : '';
+$sortby  = isset($_POST['iSortCol_0']) ? (int) $_POST['iSortCol_0'] : 1;
+$sortdir = (isset($_POST['sSortDir_0']) && strtolower((string) $_POST['sSortDir_0']) === 'asc') ? 'ASC' : 'DESC';
 
-$limit = ($length != -1) ? $start . ',' . $length : $start;
+$limit = ($length !== -1) ? $start . ',' . max(1, $length) : '';
 
-$i = 1;
+$i       = 1;
 $orderby = '';
-if ($settings['configuration']['sorting']) {
+if (!empty($cfg['sorting'])) {
     foreach ($columnNames as $columnName) {
-        if ($i == $sortby) {
-            $orderby = $columnName . ' ' . $sortdir;
+        if ($i === $sortby) {
+            $orderby = '`' . $columnName . '` ' . $sortdir;
             break;
         }
         $i++;
     }
-} elseif ($settings['configuration']['sortindex']) {
-    $orderby = $settings['configuration']['sortindex'] . ' ASC';
+} elseif (!empty($cfg['sortindex'])) {
+    $orderby = '`' . (string) $cfg['sortindex'] . '` ASC';
 }
 
-$res = $modx->db->select('*', $modx->getFullTableName($settings['table']), $where);
-$totalRecords = $modx->db->getRecordCount($res);
+$fullTable    = $modx->getFullTableName($tableName);
+$res          = $modx->db->select('*', $fullTable, $where);
+$totalRecords = (int) $modx->db->getRecordCount($res);
 
-if ($search != '') {
-    $res = $modx->db->select('*', $modx->getFullTableName($settings['table']));
-    $dbColumns = $modx->db->getColumnNames($res);
-    $whereSearch = array();
+if ($search !== '') {
+    $resCols     = $modx->db->select('*', $fullTable, '', '', '1');
+    $dbColumns   = (array) $modx->db->getColumnNames($resCols);
+    $whereSearch = [];
     foreach ($dbColumns as $dbColumn) {
-        if ($dbColumn && $dbColumn != 'id') {
-            $whereSearch[] = '`' . $dbColumn . '`' . ' LIKE "%' . $search . '%"';
+        if ($dbColumn && $dbColumn !== 'id') {
+            $whereSearch[] = '`' . $dbColumn . '` LIKE "%' . $search . '%"';
         }
     }
-    $where = (($where != '') ? $where . ' AND ' : '') . '(' . implode(' OR ', $whereSearch) . ')';
-}
-$res = $modx->db->select('*', $modx->getFullTableName($settings['table']), $where);
-$totalDisplayRecords = $modx->db->getRecordCount($res);
-
-$res = $modx->db->select('*', $modx->getFullTableName($settings['table']), $where, $orderby, $limit);
-if ($totalDisplayRecords) {
-    $displayRecords = $modx->db->makeArray($res);
-} else {
-    $displayRecords = array();
-}
-
-$aaData = array();
-$i = 0;
-foreach ($displayRecords as $record) {
-    $aaData[$i]['id'] = $record['id'];
-    if (!$settings['configuration']['sorting'] && $settings['configuration']['sortindex']) {
-        $aaData[$i]['DT_RowId'] = (string)$i;
+    if ($whereSearch !== []) {
+        $where = (($where !== '') ? $where . ' AND ' : '') . '(' . implode(' OR ', $whereSearch) . ')';
     }
-    if ($settings['configuration']['radioTabs']) {
-        $aaData[$i]['fieldTab'] = isset($record['fieldTab']) ? $record['fieldTab'] : 0;
+}
+
+$res                 = $modx->db->select('*', $fullTable, $where);
+$totalDisplayRecords = (int) $modx->db->getRecordCount($res);
+
+$res            = $modx->db->select('*', $fullTable, $where, $orderby, $limit);
+$displayRecords = ($totalDisplayRecords > 0) ? (array) $modx->db->makeArray($res) : [];
+
+$aaData = [];
+$i      = 0;
+foreach ($displayRecords as $record) {
+    $aaData[$i]['id'] = $record['id'] ?? '';
+    if (empty($cfg['sorting']) && !empty($cfg['sortindex'])) {
+        $aaData[$i]['DT_RowId'] = (string) $i;
+    }
+    if (!empty($cfg['radioTabs'])) {
+        $aaData[$i]['fieldTab'] = $record['fieldTab'] ?? 0;
     }
     foreach ($columnNames as $columnName) {
-        $aaData[$i][$columnName] = $record[$columnName];
+        $aaData[$i][$columnName] = $record[$columnName] ?? '';
     }
-    foreach ($settings['columns'] as $column) {
-        if (isset($column['render']) && $column['render'] != '') {
+    foreach ($columns as $column) {
+        $colField = (string) ($column['fieldname'] ?? '');
+        if ($colField !== '' && !empty($column['render'])) {
             $parser = new newChunkie($modx);
             $parser->setPlaceholders($record);
-            $parser->setTpl($column['render']);
+            $parser->setTpl((string) $column['render']);
             $parser->prepareTemplate();
-            $aaData[$i]['mtvRender' . ucfirst($column['fieldname'])] = $parser->process();
+            $aaData[$i]['mtvRender' . ucfirst($colField)] = $parser->process();
         }
     }
     $i++;
 }
-$answer = array(
-    'sEcho' => intval($_POST['sEcho']),
-    'iTotalRecords' => $totalRecords,
+
+$answer = [
+    'sEcho'                => (int) ($_POST['sEcho'] ?? 0),
+    'iTotalRecords'        => $totalRecords,
     'iTotalDisplayRecords' => $totalDisplayRecords,
-    "aaData" => $aaData
-);
+    'aaData'               => $aaData,
+];

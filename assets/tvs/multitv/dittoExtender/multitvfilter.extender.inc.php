@@ -1,185 +1,178 @@
 <?php
 /**
- * Ditto Extender: multiTvFilter
+ * Ditto Extender: multiTvFilter — фильтрация ресурсов Ditto по полям multiTV.
+ * Ditto Extender: multiTvFilter — filter Ditto rows by multiTV field values.
  *
  * @category   extender
  * @version    1.1
- * @license    http: //www.gnu.org/copyleft/gpl.html GNU Public License (GPL)
- * @author     Jako (thomas.jakobi@partout.info)
- *
- * Filter displayed Ditto rows by multiTV field content values. As all other Ditto filters the row is filtered if the condition is true.
- *
- * Parameters:
- *   multiTvFilterBy - multiTV name to filter by (required)
- *   multiTvFilterOptions - (Array of) json encoded object of filter options - example: {"name":"title","type":"text","value":"Important","mode":"contains"}
- *
- * Filter options:
- *   name - multiTV field name that is used for filtering
- *   type - Type of the multiTV field content (possible content: date, text)
- *   value - The value the multiTV field content is filtered with
- *   mode - Mode for filtering the multiTV field content
- *
- *   Allowed modes for text:
- *     contains - filtered if one value contains filterValue
- *     allcontains - filtered if all values containing filterValue
- *     containsnot - filtered if one value not contains filterValue
- *     allcontainsnot - filtered if all values not containing filterValue
- *     is - filtered if one value is filterValue
- *     allis - filtered if all values are filterValue
- *     isnot - filtered if one value is not filterValue
- *     allisnot - filtered if all values are not filterValue
- *   Allowed modes for date:
- *     before - filtered if one value is before filterValue
- *     beforeall - filtered if all values are before filterValue
- *     equal - filtered if one value is equal filterValue
- *     equalall - filtered if all values are equal filterValue
- *     after - filtered if one value is after filterValue
- *     afterall - filtered if one value is after filterValue
- *
- * Example: display all documents within 3, 4, and 5 containers that multiTV event values in column title not containing 'Important' in any multiTV row
- *
- * [[Ditto?
- * &parents=`3,4,5`
- * &display=`all`
- * &tpl=`...`
- * &extenders=`@FILE assets/tvs/multitv/dittoExtender/multitvfilter.extender.inc.php`
- * &multiTvFilterBy=`event`
- * &multiTvFilterOptions=`[{"name":"title","type":"text","value":"Important","mode":"contains"}]`]]
- * ]]
- *
+ * @license    http://gnu.org GNU Public License (GPL)
+ * @author     Jako (adapted for VoloLution CMS & PHP 8.5)
  */
-$safetags = array('&_PHX_INTERNAL_091_&' => '[', '&_PHX_INTERNAL_093_&' => ']');
 
-$GLOBALS['multiTvFilterBy'] = isset($multiTvFilterBy) ? explode(',', $multiTvFilterBy) : NULL;
-$GLOBALS['multiTvFilterOptions'] = isset($multiTvFilterOptions) ? json_decode(str_replace(array_keys($safetags), $safetags, $multiTvFilterOptions)) : NULL;
-$GLOBALS['multiTvFilterOptions'] = (is_object($GLOBALS['multiTvFilterOptions'])) ? array($GLOBALS['multiTvFilterOptions']) : $GLOBALS['multiTvFilterOptions'];
-$GLOBALS['multiTvFilterDebug'] = isset($multiTvFilterDebug) ? $multiTvFilterDebug : false;
+declare(strict_types=1);
 
-$filters['custom']['multiTvFilter'] = array($multiTvFilterBy, 'multiTvFilter');
+$safetags = [
+    '&_PHX_INTERNAL_091_&' => '[',
+    '&_PHX_INTERNAL_093_&' => ']',
+];
+
+$rawFilterBy   = isset($multiTvFilterBy) ? trim((string) $multiTvFilterBy) : '';
+$rawFilterOpts = isset($multiTvFilterOptions) ? (string) $multiTvFilterOptions : '';
+
+$GLOBALS['multiTvFilterBy']      = ($rawFilterBy !== '') ? array_map('trim', explode(',', $rawFilterBy)) : null;
+$decodedOptions                  = ($rawFilterOpts !== '')
+    ? json_decode(str_replace(array_keys($safetags), array_values($safetags), $rawFilterOpts))
+    : null;
+$GLOBALS['multiTvFilterOptions'] = is_object($decodedOptions) ? [$decodedOptions] : (is_array($decodedOptions) ? $decodedOptions : null);
+$GLOBALS['multiTvFilterDebug']   = !empty($multiTvFilterDebug);
+
+$filters['custom']['multiTvFilter'] = [$rawFilterBy, 'multiTvFilter'];
 
 if (!function_exists('multiTvFilter')) {
-
-    function multiTvFilter($resource)
+    /**
+     * Проверить ресурс на соответствие условиям фильтра multiTV.
+     * Check whether a resource matches multiTV filter conditions.
+     *
+     * @param  array<string, mixed> $resource Данные ресурса Ditto / Ditto resource row
+     * @return int|bool
+     */
+    function multiTvFilter(array $resource)
     {
-        if (!$GLOBALS['multiTvFilterBy'] || !$GLOBALS['multiTvFilterOptions']) {
-            // do nothing (leave document within result set)
+        if (empty($GLOBALS['multiTvFilterBy']) || empty($GLOBALS['multiTvFilterOptions'])) {
             return 1;
-        } else {
-            // filter it
-            foreach ($GLOBALS['multiTvFilterBy'] as $key => $filterBy) {
-                $tvvalue = json_decode($resource[$filterBy]);
-                if (!$tvvalue) {
-                    return 0;
-                }
-                $options = $GLOBALS['multiTvFilterOptions'][$key];
-                if (isset($options->name)) {
-                    $filterName = $options->name;
-                } else {
-                    die('Error in &multiTvFilterOptions. \'name\' not set!');
-                }
-                if (isset($options->type)) {
-                    $filterType = $options->type;
-                } else {
-                    die('Error in &multiTvFilterOptions. \'type\' not set!');
-                }
-                if (isset($options->value)) {
-                    $filterValue = $options->value;
-                } else {
-                    die('Error in &multiTvFilterOptions. \'value\' not set!');
-                }
-                if (isset($options->mode)) {
-                    $filterMode = $options->mode;
-                } else {
-                    die('Error in &multiTvFilterOptions. \'mode\' not set!');
-                }
-                $filterConjunction = (isset($options->conjunction)) ? $options->conjunction : 'AND';
+        }
 
-                unset($filteredCurrent);
-                if ($GLOBALS['multiTvFilterDebug']) {
-                    echo '<p>Start: ';
+        $filtered = null;
+
+        foreach ($GLOBALS['multiTvFilterBy'] as $key => $filterBy) {
+            $rawTv   = (string) ($resource[$filterBy] ?? '');
+            $tvvalue = ($rawTv !== '') ? json_decode($rawTv) : null;
+
+            if (!is_object($tvvalue) || !isset($tvvalue->fieldValue) || !is_array($tvvalue->fieldValue)) {
+                return 0;
+            }
+
+            $options = $GLOBALS['multiTvFilterOptions'][$key] ?? null;
+            if (!is_object($options)) {
+                continue;
+            }
+
+            if (!isset($options->name)) {
+                die("Error in &multiTvFilterOptions. 'name' not set!");
+            }
+            if (!isset($options->type)) {
+                die("Error in &multiTvFilterOptions. 'type' not set!");
+            }
+            if (!isset($options->value)) {
+                die("Error in &multiTvFilterOptions. 'value' not set!");
+            }
+            if (!isset($options->mode)) {
+                die("Error in &multiTvFilterOptions. 'mode' not set!");
+            }
+
+            $filterName        = (string) $options->name;
+            $filterType        = (string) $options->type;
+            $filterValue       = $options->value;
+            $filterMode        = (string) $options->mode;
+            $filterConjunction = isset($options->conjunction) ? (string) $options->conjunction : 'AND';
+
+            $filteredCurrent = null;
+
+            if ($GLOBALS['multiTvFilterDebug']) {
+                echo '<p>Start: ';
+            }
+            foreach ($tvvalue->fieldValue as $value) {
+                if (!is_object($value)) {
+                    continue;
                 }
-                foreach ($tvvalue->fieldValue as $value) {
-                    switch ($filterType) {
-                        case 'date':
-                            $currentValue = strtotime($value->$filterName);
-                            switch ($filterMode) {
-                                case 'before': // filtered if one value is before filterValue
-                                    $filteredCurrent = (isset($filteredCurrent)) ? $filteredCurrent && ($currentValue <= $filterValue) : ($currentValue <= $filterValue);
-                                    break;
-                                case 'beforeall': // filtered if all values are before filterValue
-                                    $filteredCurrent = (isset($filteredCurrent)) ? $filteredCurrent || ($currentValue <= $filterValue) : ($currentValue <= $filterValue);
-                                    break;
-                                case 'equal': // filtered if one value is equal filterValue
-                                    $filteredCurrent = (isset($filteredCurrent)) ? $filteredCurrent && ($currentValue != $filterValue) : ($currentValue != $filterValue);
-                                    break;
-                                case 'equalall': // filtered if all values are equal filterValue
-                                    $filteredCurrent = (isset($filteredCurrent)) ? $filteredCurrent || ($currentValue != $filterValue) : ($currentValue != $filterValue);
-                                    break;
-                                case 'after': // filtered if one value is after filterValue
-                                    $filteredCurrent = (isset($filteredCurrent)) ? $filteredCurrent && ($currentValue >= $filterValue) : ($currentValue >= $filterValue);
-                                    break;
-                                case 'afterall': // filtered if all values are after filterValue
-                                    $filteredCurrent = (isset($filteredCurrent)) ? $filteredCurrent || ($currentValue >= $filterValue) : ($currentValue >= $filterValue);
-                                    break;
-                                default:
-                                    break;
-                            }
-                            if ($GLOBALS['multiTvFilterDebug']) {
-                                echo ($filteredCurrent) ? 'gefiltert, ' : 'ungefiltert, ';
-                            }
-                            break;
-                        case 'text':
-                        default:
-                            $currentValue = $value->$filterName;
-                            switch ($filterMode) {
-                                case 'contains': // filtered if one value contains filterValue
-                                    $filteredCurrent = (isset($filteredCurrent)) ? $filteredCurrent || (strpos($currentValue, $filterValue) !== false) : (strpos($currentValue, $filterValue) !== false);
-                                    break;
-                                case 'allcontains': // filtered if all values containing filterValue
-                                    $filteredCurrent = (isset($filteredCurrent)) ? $filteredCurrent && (strpos($currentValue, $filterValue) !== false) : (strpos($currentValue, $filterValue) !== false);
-                                    break;
-                                case 'containsnot': // filtered if one value not contains filterValue
-                                    $filteredCurrent = (isset($filteredCurrent)) ? $filteredCurrent || (strpos($currentValue, $filterValue) === false) : (strpos($currentValue, $filterValue) !== false);
-                                    break;
-                                case 'allcontainsnot': // filtered if all values not containing filterValue
-                                    $filteredCurrent = (isset($filteredCurrent)) ? $filteredCurrent && (strpos($currentValue, $filterValue) === false) : (strpos($currentValue, $filterValue) === false);
-                                    break;
-                                case 'is': // filtered if one value is filterValue
-                                    $filteredCurrent = (isset($filteredCurrent)) ? $filteredCurrent || ($currentValue === $filterValue) : ($currentValue === $filterValue);
-                                    break;
-                                case 'allis': // filtered if all values are filterValue
-                                    $filteredCurrent = (isset($filteredCurrent)) ? $filteredCurrent && ($currentValue === $filterValue) : ($currentValue === $filterValue);
-                                    break;
-                                case 'isnot': // filtered if one value is not filterValue
-                                    $filteredCurrent = (isset($filteredCurrent)) ? $filteredCurrent || ($currentValue !== $filterValue) : ($currentValue !== $filterValue);
-                                    break;
-                                case 'allisnot': // filtered if all values are not filterValue
-                                    $filteredCurrent = (isset($filteredCurrent)) ? $filteredCurrent && ($currentValue !== $filterValue) : ($currentValue !== $filterValue);
-                                    break;
-                                default:
-                                    break;
-                            }
-                            if ($GLOBALS['multiTvFilterDebug']) {
-                                echo ($filteredCurrent) ? 'gefiltert, ' : 'ungefiltert, ';
-                            }
-                            break;
-                    }
-                }
-                if ($GLOBALS['multiTvFilterDebug']) {
-                    echo(' Gesamt: ' . (($filteredCurrent) ? 'gefiltert ' : 'ungefiltert ') . '</p>' . '<pre>' . print_r($options, true) . ' ' . print_r($tvvalue->fieldValue, true) . '</pre>');
-                }
-                switch ($filterConjunction) {
-                    case 'OR':
-                        $filtered = (isset($filtered)) ? ($filtered || $filteredCurrent) : $filteredCurrent;
+
+                switch ($filterType) {
+                    case 'date':
+                        $currentValue = (int) strtotime((string) ($value->$filterName ?? ''));
+                        switch ($filterMode) {
+                            case 'before':
+                                $filteredCurrent = ($filteredCurrent !== null) ? ($filteredCurrent && ($currentValue <= $filterValue)) : ($currentValue <= $filterValue);
+                                break;
+                            case 'beforeall':
+                                $filteredCurrent = ($filteredCurrent !== null) ? ($filteredCurrent || ($currentValue <= $filterValue)) : ($currentValue <= $filterValue);
+                                break;
+                            case 'equal':
+                                $filteredCurrent = ($filteredCurrent !== null) ? ($filteredCurrent && ($currentValue != $filterValue)) : ($currentValue != $filterValue);
+                                break;
+                            case 'equalall':
+                                $filteredCurrent = ($filteredCurrent !== null) ? ($filteredCurrent || ($currentValue != $filterValue)) : ($currentValue != $filterValue);
+                                break;
+                            case 'after':
+                                $filteredCurrent = ($filteredCurrent !== null) ? ($filteredCurrent && ($currentValue >= $filterValue)) : ($currentValue >= $filterValue);
+                                break;
+                            case 'afterall':
+                                $filteredCurrent = ($filteredCurrent !== null) ? ($filteredCurrent || ($currentValue >= $filterValue)) : ($currentValue >= $filterValue);
+                                break;
+                            default:
+                                break;
+                        }
+                        if ($GLOBALS['multiTvFilterDebug']) {
+                            echo $filteredCurrent ? 'gefiltert, ' : 'ungefiltert, ';
+                        }
                         break;
-                    case 'AND':
+
+                    case 'text':
                     default:
-                        $filtered = (isset($filtered)) ? ($filtered && $filteredCurrent) : $filteredCurrent;
+                        $currentValue = (string) ($value->$filterName ?? '');
+                        $targetValue  = (string) $filterValue;
+                        switch ($filterMode) {
+                            case 'contains':
+                                $filteredCurrent = ($filteredCurrent !== null) ? ($filteredCurrent || (strpos($currentValue, $targetValue) !== false)) : (strpos($currentValue, $targetValue) !== false);
+                                break;
+                            case 'allcontains':
+                                $filteredCurrent = ($filteredCurrent !== null) ? ($filteredCurrent && (strpos($currentValue, $targetValue) !== false)) : (strpos($currentValue, $targetValue) !== false);
+                                break;
+                            case 'containsnot':
+                                $filteredCurrent = ($filteredCurrent !== null) ? ($filteredCurrent || (strpos($currentValue, $targetValue) === false)) : (strpos($currentValue, $targetValue) !== false);
+                                break;
+                            case 'allcontainsnot':
+                                $filteredCurrent = ($filteredCurrent !== null) ? ($filteredCurrent && (strpos($currentValue, $targetValue) === false)) : (strpos($currentValue, $targetValue) === false);
+                                break;
+                            case 'is':
+                                $filteredCurrent = ($filteredCurrent !== null) ? ($filteredCurrent || ($currentValue === $targetValue)) : ($currentValue === $targetValue);
+                                break;
+                            case 'allis':
+                                $filteredCurrent = ($filteredCurrent !== null) ? ($filteredCurrent && ($currentValue === $targetValue)) : ($currentValue === $targetValue);
+                                break;
+                            case 'isnot':
+                                $filteredCurrent = ($filteredCurrent !== null) ? ($filteredCurrent || ($currentValue !== $targetValue)) : ($currentValue !== $targetValue);
+                                break;
+                            case 'allisnot':
+                                $filteredCurrent = ($filteredCurrent !== null) ? ($filteredCurrent && ($currentValue !== $targetValue)) : ($currentValue !== $targetValue);
+                                break;
+                            default:
+                                break;
+                        }
+                        if ($GLOBALS['multiTvFilterDebug']) {
+                            echo $filteredCurrent ? 'gefiltert, ' : 'ungefiltert, ';
+                        }
                         break;
                 }
             }
-            return !$filtered;
-        }
-    }
 
+            $currentBool = (bool) $filteredCurrent;
+
+            if ($GLOBALS['multiTvFilterDebug']) {
+                echo ' Gesamt: ' . ($currentBool ? 'gefiltert ' : 'ungefiltert ') . '</p>' .
+                    '<pre>' . print_r($options, true) . ' ' . print_r($tvvalue->fieldValue, true) . '</pre>';
+            }
+
+            switch ($filterConjunction) {
+                case 'OR':
+                    $filtered = ($filtered !== null) ? ($filtered || $currentBool) : $currentBool;
+                    break;
+                case 'AND':
+                default:
+                    $filtered = ($filtered !== null) ? ($filtered && $currentBool) : $currentBool;
+                    break;
+            }
+        }
+
+        return !$filtered;
+    }
 }

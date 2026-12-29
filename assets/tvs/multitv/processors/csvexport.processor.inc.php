@@ -1,61 +1,69 @@
 <?php
-/*
- * deliCart - a small shop system for MODx.
+/**
+ * multiTV — процессор экспорта таблицы в CSV / CSV export processor.
  *
- * @package deliCart
- * @subpackage snippet main
- * @link http://www.partout.info/nochnicht.html
- *
- * @version 1.0 <01.09.2012>
- * @author Thomas Jakobi <thomas.jakobi@partout.info>
+ * @category    processor
+ * @version     2.0.16
+ * @license     http://gnu.org GNU Public License (GPL)
+ * @author      Jako (thomas.jakobi@partout.info)
  */
-if (MODX_BASE_PATH == '') {
-    die('<h1>ERROR:</h1><p>Please use do not access this file directly.</p>');
+
+declare(strict_types=1);
+
+if (!defined('MODX_BASE_PATH') || MODX_BASE_PATH === '') {
+    die('<h1>ERROR:</h1><p>Please do not access this file directly.</p>');
 }
 
-$search = (isset($_POST['search'])) ? $modx->db->escape($_POST['search']) : '';
+$tableName = (string) ($settings['table'] ?? '');
+$fullTable = $modx->getFullTableName($tableName);
+$search    = isset($_POST['search']) ? $modx->db->escape((string) $_POST['search']) : '';
+$where     = (string) ($settings['where'] ?? '');
 
-$where = isset($settings['where']) ? $settings['where'] : '';
-if ($search != '') {
-    $dbColumns = $modx->db->getColumnNames($res);
-    $whereSearch = array();
+if ($search !== '') {
+    $resCols     = $modx->db->select('*', $fullTable, '', '', '1');
+    $dbColumns   = (array) $modx->db->getColumnNames($resCols);
+    $whereSearch = [];
     foreach ($dbColumns as $dbColumn) {
-        if ($dbColumn != 'id') {
-            $whereSearch[] = $dbColumn . ' LIKE "%' . $search . '%"';
+        if ($dbColumn && $dbColumn !== 'id') {
+            $whereSearch[] = '`' . $dbColumn . '` LIKE "%' . $search . '%"';
         }
     }
-    $where = (($where != '') ? $where . ' AND ' : '') . '(' . implode(' OR ', $whereSearch) . ')';
+    if ($whereSearch !== []) {
+        $where = (($where !== '') ? $where . ' AND ' : '') . '(' . implode(' OR ', $whereSearch) . ')';
+    }
 }
-$res = $modx->db->select('*', $modx->getFullTableName($settings['table']), $where);
 
-$export = array();
-$keys = array();
-$i = 0;
+$res    = $modx->db->select('*', $fullTable, $where);
+$export = [];
+$keys   = '';
+$i      = 0;
+
 if ($modx->db->getRecordCount($res)) {
     while ($row = $modx->db->getRow($res)) {
-        if (!$i) {
-            $keysRow = array();
-            $keys = array_keys($row);
-            foreach ($keys as $value) {
-                $keysRow[] = '"' . $value . '"';
+        if ($i === 0) {
+            $keysRow = [];
+            foreach (array_keys($row) as $value) {
+                $keysRow[] = '"' . str_replace('"', '""', (string) $value) . '"';
             }
             $keys = implode(';', $keysRow);
         }
-        $csvRow = array();
-        foreach ($row as $key => $value) {
-            $csvRow[] = '"' . $value . '"';
+        $csvRow = [];
+        foreach ($row as $value) {
+            $csvRow[] = '"' . str_replace('"', '""', (string) ($value ?? '')) . '"';
         }
         $export[] = implode(';', $csvRow);
         $i++;
     }
 }
 
-$export = array_merge(array($keys), $export);
+if ($keys !== '') {
+    array_unshift($export, $keys);
+}
 $output = implode("\n", $export);
 
 header('Set-Cookie: fileDownload=true; path=/');
 header('Cache-Control: max-age=60, must-revalidate');
-header('Content-type: text/plain');
-header('Content-disposition: attachment; filename=csvexport' . strftime('%Y-%m-%d') . '.txt');
+header('Content-Type: text/plain; charset=UTF-8');
+header('Content-Disposition: attachment; filename=csvexport' . date('Y-m-d') . '.txt');
 echo $output;
-exit;
+exit();

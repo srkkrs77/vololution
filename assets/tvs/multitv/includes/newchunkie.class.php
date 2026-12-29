@@ -1,197 +1,119 @@
 <?php
-
 /**
- * newChunkie
+ * newChunkie — шаблонизатор плейсхолдеров для multiTV / Placeholder template engine for multiTV.
  *
- * Copyright 2013 by Thomas Jakobi <thomas.jakobi@partout.info>
+ * Адаптировано для Evolution CMS / VoloLution CMS и PHP 8.5+.
+ * Adapted for Evolution CMS / VoloLution CMS and PHP 8.5+.
  *
- * newChunkie is free software; you can redistribute it and/or modify it
- * under the terms of the GNU General Public License as published by the Free
- * Software Foundation; either version 2 of the License, or (at your option) any
- * later version.
- *
- * newChunkie is distributed in the hope that it will be useful, but WITHOUT ANY
- * WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR
- * A PARTICULAR PURPOSE. See the GNU General Public License for more details.
- *
- * You should have received a copy of the GNU General Public License along with
- * newChunkie; if not, write to the Free Software Foundation, Inc.,
- * 59 Temple Place, Suite 330, Boston, MA 02111-1307 USA
- *
- * @package chunkie
+ * @package    chunkie
  * @subpackage classfile
- * @version 1.0.3
- *
- * newChunkie Class.
- *
- * This class bases loosely on the Chunkie class idea for MODX Evolution by
- * Armand "bS" Pondman <apondman@zerobarrier.nl>
+ * @version    1.0.4
  */
+
+declare(strict_types=1);
+
 class newChunkie
 {
-
-    /**
-     * A reference to the modX instance
-     * @var modX $modx
-     */
+    /** @var object Экземпляр MODX / Reference to the modX instance */
     public $modx;
 
-    /**
-     * A reference to the PHx instance
-     * @var PHxParser $phx
-     */
+    /** @var PHxParser Экземпляр парсера PHx / Reference to the PHx instance */
     public $phx;
 
+    /** @var string Шаблон строки / Row template */
+    private string $tpl = '';
+
+    /** @var string Шаблон обёртки / Wrapper template */
+    private string $tplWrapper = '';
+
+    /** @var string Текущая очередь рендера / Current rendering queue */
+    private string $queue = 'default';
+
+    /** @var array<string, mixed> Подготовленные шаблоны / Prepared templates */
+    private array $templates = [];
+
+    /** @var array<string, mixed> Настройки класса / Global options */
+    private array $options = [];
+
+    /** @var array<string, array<string, mixed>> Плейсхолдеры / Placeholders collection */
+    private array $placeholders = [];
+
+    /** @var int Текущая глубина вложенности / Current placeholder nesting depth */
+    private int $depth = 0;
+
+    /** @var array<string, array<string, float>> Профилирование / Profiling info */
+    private array $profile = [];
+
     /**
-     * The name of a MODX chunk for the row template (could be prefixed by
-     * @FILE, @INLINE or @CHUNK). Chunknames starting with '@FILE ' are loading
-     * a chunk from the filesystem (prefixed by $basepath). Chunknames starting
-     * with '@INLINE ' contain the template code itself.
+     * Конструктор / Constructor.
      *
-     * @var string $tpl
-     * @access private
+     * @param object               $modx   Экземпляр DocumentParser / DocumentParser instance
+     * @param array<string, mixed> $config Настройки / Configuration options
      */
-    private $tpl;
-
-    /**
-     * The name of a MODX chunk for the wrapper template (could be prefixed by
-     * @FILE, @INLINE or @CHUNK). Chunknames starting with '@FILE ' are loading
-     * a chunk from the filesystem (prefixed by $basepath). Chunknames starting
-     * with '@INLINE ' contain the template code itself.
-     *
-     * @var string $tpl
-     * @access private
-     */
-    private $tplWrapper;
-
-    /**
-     * The name of current rendering queue.
-     *
-     * @var string $queue
-     * @access private
-     */
-    private $queue;
-
-    /**
-     * The prepared templates for all rendering queues.
-     *
-     * @var array $templates
-     * @access private
-     */
-    private $templates;
-
-    /**
-     * Global options.
-     *
-     * @var array $options
-     * @access private
-     */
-    private $options;
-
-    /**
-     * A collection of all placeholders.
-     * @var array $placeholders
-     * @access private
-     */
-    private $placeholders;
-
-    /**
-     * The current depth of the placeholder keypath.
-     * @var array $depth
-     * @access private
-     */
-    private $depth;
-
-    /**
-     * Profile informations for all rendering queues.
-     *
-     * @var array $profile
-     * @access private
-     */
-    private $profile;
-
-    /**
-     * newChunkie constructor
-     *
-     * @param DocumentParser $modx The DocumentParser instance.
-     * @param array $config An array of configuration options. Optional.
-     */
-    function __construct(&$modx, $config = array())
+    public function __construct(&$modx, array $config = [])
     {
         $this->modx = &$modx;
 
-        if (!class_exists("PHxParser")) {
-            include_once(strtr(realpath(dirname(__FILE__)) . "/phx.parser.class.inc.php", '\\', '/'));
+        if (!class_exists('PHxParser')) {
+            require_once strtr((string) realpath(__DIR__), '\\', '/') . '/phx.parser.class.inc.php';
         }
         $this->phx = new PHxParser();
-        $this->options['phxcheck'] = (version_compare($this->phx->version, '2.0.0', '>=')) ? 1 : 0;
+        $this->options['phxcheck'] = version_compare((string) $this->phx->version, '2.0.0', '>=') ? 1 : 0;
 
-        $this->depth = 0;
-        // Basepath @FILE is prefixed with
-        $this->options['basepath'] = MODX_BASE_PATH . (isset($config['basepath']) ? $config['basepath'] : '');
-        $this->options['maxdepth'] = (integer)(isset($config['maxdepth']) ? $config['maxdepth'] : 4);
+        $this->depth                = 0;
+        $this->options['basepath']  = MODX_BASE_PATH . (string) ($config['basepath'] ?? '');
+        $this->options['maxdepth']  = (int) ($config['maxdepth'] ?? 4);
+        $this->options['parseLazy'] = (bool) ($config['parseLazy'] ?? false);
+        $this->options['profile']   = (bool) ($config['profile'] ?? false);
 
-        $this->options['parseLazy'] = (boolean)(isset($config['parseLazy']) ? $config['parseLazy'] : false);
-        $this->options['profile'] = (boolean)(isset($config['profile']) ? $config['profile'] : false);
-        $this->tpl = (isset($config['tpl']) ? $this->getTemplateChunk($config['tpl']) : '');
-        $this->tplWrapper = (isset($config['tplWrapper']) ? $this->getTemplateChunk($config['tplWrapper']) : '');
-        $this->queue = (isset($config['queue']) ? $config['queue'] : 'default');
-        $this->placeholders = array();
-        $this->templates = array();
-        $this->profile = array();
+        $this->tpl        = isset($config['tpl']) ? $this->getTemplateChunk((string) $config['tpl']) : '';
+        $this->tplWrapper = isset($config['tplWrapper']) ? $this->getTemplateChunk((string) $config['tplWrapper']) : '';
+        $this->queue      = (string) ($config['queue'] ?? 'default');
     }
 
     /**
-     * Set an option.
+     * Установить настройку / Set an option.
      *
-     * @access public
-     * @param string $key The option key.
-     * @param string $value The  option value.
-     *
-     * following option keys are valid:
-     * - basepath: The basepath @FILE is prefixed with.
-     * - maxdepth: The maximum depth of the placeholder keypath.
-     * - parseLazy: Uncached MODX tags are not parsed inside of newChunkie.
-     * - profile: profile preparing/rendering times.
+     * @param  string $key   Ключ / Option key
+     * @param  mixed  $value Значение / Option value
+     * @return void
      */
-    public function setOption($key, $value)
+    public function setOption(string $key, $value): void
     {
         $this->options[$key] = $value;
     }
 
     /**
-     * Set current rendering queue.
+     * Установить текущую очередь / Set current rendering queue.
      *
-     * @access public
-     * @param string $queue The name of the queue.
+     * @param  string $queue Имя очереди / Queue name
+     * @return void
      */
-    public function setQueue($queue)
+    public function setQueue(string $queue): void
     {
         $this->queue = $queue;
     }
 
     /**
-     * Get current rendering queue.
+     * Получить текущую очередь / Get current rendering queue.
      *
-     * @access public
-     * @return string Current rendering queue.
+     * @return string
      */
-    public function getQueue()
+    public function getQueue(): string
     {
         return $this->queue;
     }
 
     /**
-     * Change the template for rendering.
+     * Задать шаблон для рендера / Change the template for rendering.
      *
-     * @access public
-     * @param string $tpl The new template string for rendering.
-     * @param boolean $wrapper Set wrapper template if true.
+     * @param  string $tpl     Текст шаблона / Template string
+     * @param  bool   $wrapper Флаг шаблона-обёртки / Set wrapper template if true
+     * @return void
      */
-    public function setTpl($tpl, $wrapper = false)
+    public function setTpl(string $tpl, bool $wrapper = false): void
     {
-        // Mask uncached elements if parseLazy is set
-        if ($this->options['parseLazy']) {
+        if (!empty($this->options['parseLazy'])) {
             $tpl = str_replace('[[!', '[[¡', $tpl);
         }
         if (!$wrapper) {
@@ -202,44 +124,37 @@ class newChunkie
     }
 
     /**
-     * Change the wrapper template for rendering.
+     * Задать шаблон-обёртку / Change the wrapper template for rendering.
      *
-     * @access public
-     * @param string $tpl The new wrapper template string for rendering.
+     * @param  string $tpl Текст шаблона / Wrapper template string
+     * @return void
      */
-    public function setTplWrapper($tpl)
+    public function setTplWrapper(string $tpl): void
     {
         $this->setTpl($tpl, true);
     }
-
     /**
-     * Fill placeholder array with values. If $value contains a nested
-     * array the key of the subarray is prefixed to the placeholder key
-     * separated by dot sign.
+     * Рекурсивно заполнить массив плейсхолдеров / Fill placeholder array recursively.
      *
-     * @access public
-     * @param string $value The value(s) the placeholder array is filled
-     * with. If $value contains an array, all elements of the array are
-     * filled into the placeholder array using key/value. If one array
-     * element contains a subarray the function will be called recursive
-     * prefixing $keypath with the key of the subarray itself.
-     * @param string $key The key $value will get in the placeholder array
-     * if it is not an array, otherwise $key will be used as $keypath.
-     * @param string $keypath The string separated by dot sign $key will
-     * be prefixed with.
-     * @param string $queue The queue name
+     * @param  mixed  $value   Значение или массив / Value or nested array
+     * @param  string $key     Ключ / Key
+     * @param  string $keypath Префикс пути / Keypath prefix
+     * @param  string $queue   Очередь / Queue name
+     * @return void
      */
-    public function setPlaceholders($value = '', $key = '', $keypath = '', $queue = '')
+    public function setPlaceholders($value = '', $key = '', string $keypath = '', string $queue = ''): void
     {
-        if ($this->depth > $this->options['maxdepth']) {
+        if ($this->depth > (int) $this->options['maxdepth']) {
             return;
         }
-        $queue = ($queue != '') ? $queue : $this->queue;
-        $keypath = ($keypath !== '') ? strval($keypath) . '.' . $key : $key;
+        $queue   = ($queue !== '') ? $queue : $this->queue;
+        $key     = (string) $key;
+        $keypath = ($keypath !== '') ? $keypath . '.' . $key : $key;
+
         if (is_array($value)) {
             $this->depth++;
             foreach ($value as $subkey => $subval) {
-                $this->setPlaceholders($subval, $subkey, $keypath, $queue);
+                $this->setPlaceholders($subval, (string) $subkey, $keypath, $queue);
             }
             $this->depth--;
         } else {
@@ -248,20 +163,22 @@ class newChunkie
     }
 
     /**
-     * Add one value to the placeholder array with its key.
+     * Добавить один плейсхолдер / Add one value to the placeholder array.
      *
-     * @access public
-     * @param string $key The key for the placeholder added.
-     * @param string $value The value for the placeholder added.
-     * @param string $queue The queue name.
+     * @param  string $key   Ключ / Key
+     * @param  mixed  $value Значение / Value
+     * @param  string $queue Очередь / Queue name
+     * @return void
      */
-    public function setPlaceholder($key, $value, $queue = '')
+    public function setPlaceholder($key, $value, string $queue = ''): void
     {
-        $queue = !empty($queue) ? $queue : $this->queue;
+        $queue = ($queue !== '') ? $queue : $this->queue;
+        $key   = (string) $key;
+
         if (is_array($value)) {
             $this->depth++;
             foreach ($value as $subkey => $subval) {
-                $this->setPlaceholders($subval, $subkey, $key, $queue);
+                $this->setPlaceholders($subval, (string) $subkey, $key, $queue);
             }
             $this->depth--;
         } else {
@@ -270,146 +187,139 @@ class newChunkie
     }
 
     /**
-     * Get the placeholder array.
+     * Получить все плейсхолдеры очереди / Get the placeholder array.
      *
-     * @access public
-     * @param string $queue The queue name.
-     * @return array The placeholders.
+     * @param  string               $queue Очередь / Queue name
+     * @return array<string, mixed>
      */
-    public function getPlaceholders($queue = '')
+    public function getPlaceholders(string $queue = ''): array
     {
-        $queue = !empty($queue) ? $queue : $this->queue;
-        return $this->placeholders[$queue];
+        $queue = ($queue !== '') ? $queue : $this->queue;
+        return $this->placeholders[$queue] ?? [];
     }
 
     /**
-     * Get a placeholder value by key.
+     * Получить значение плейсхолдера / Get a placeholder value by key.
      *
-     * @access public
-     * @param string $key The key for the returned placeholder.
-     * @param string $queue The queue name.
-     * @return string The placeholder.
+     * @param  string $key   Ключ / Key
+     * @param  string $queue Очередь / Queue name
+     * @return mixed
      */
-    public function getPlaceholder($key, $queue = '')
+    public function getPlaceholder(string $key, string $queue = '')
     {
-        $queue = !empty($queue) ? $queue : $this->queue;
-        return $this->placeholders[$queue][$key];
+        $queue = ($queue !== '') ? $queue : $this->queue;
+        return $this->placeholders[$queue][$key] ?? null;
     }
 
     /**
-     * Clear the placeholder array.
+     * Очистить плейсхолдеры очереди / Clear the placeholder array.
      *
-     * @access public
-     * @param string $queue The queue name.
+     * @param  string $queue Очередь / Queue name
+     * @return void
      */
-    public function clearPlaceholders($queue = '')
+    public function clearPlaceholders(string $queue = ''): void
     {
-        $queue = !empty($queue) ? $queue : $this->queue;
+        $queue = ($queue !== '') ? $queue : $this->queue;
         unset($this->placeholders[$queue]);
     }
 
     /**
-     * Get the templates array.
+     * Получить шаблоны очереди / Get the templates object.
      *
-     * @access public
-     * @param string $queue The queue name.
-     * @return array The placeholders.
+     * @param  string $queue Очередь / Queue name
+     * @return mixed
      */
-    public function getTemplates($queue = '')
+    public function getTemplates(string $queue = '')
     {
-        $queue = !empty($queue) ? $queue : $this->queue;
-        return $this->templates[$queue];
+        $queue = ($queue !== '') ? $queue : $this->queue;
+        return $this->templates[$queue] ?? null;
     }
 
     /**
-     * Clear the templates array.
+     * Очистить шаблоны очереди / Clear the templates array.
      *
-     * @access public
-     * @param string $queue The queue name.
+     * @param  string $queue Очередь / Queue name
+     * @return void
      */
-    public function clearTemplates($queue = '')
+    public function clearTemplates(string $queue = ''): void
     {
-        $queue = !empty($queue) ? $queue : $this->queue;
+        $queue = ($queue !== '') ? $queue : $this->queue;
         unset($this->templates[$queue]);
     }
 
     /**
-     * Prepare the current template with key based placeholders. Replace
-     * placeholders array (only full placeholder tags are replaced - tags with
-     * modifiers remaining untouched - these were processed in $this->process)
-     * later.
+     * Подготовить шаблон с префиксными плейсхолдерами / Prepare template with key-based placeholders.
      *
-     * @access public
-     * @param string $key The key to prepend to the placeholder names.
-     * @param array $placeholders The placeholders
-     * @param string $queue The queue name.
+     * @param  string               $key          Префикс плейсхолдеров / Key to prepend to placeholder names
+     * @param  array<string, mixed> $placeholders Массив плейсхолдеров / Placeholders
+     * @param  string               $queue        Очередь / Queue name
+     * @return void
      */
-    public function prepareTemplate($key = '', array $placeholders = array(), $queue = '')
+    public function prepareTemplate(string $key = '', array $placeholders = [], string $queue = ''): void
     {
-        $queue = !empty($queue) ? $queue : $this->queue;
-        if ($this->options['profile']) {
-            $this->profile[$queue]['prepare'] = isset($this->profile[$queue]['prepare']) ? $this->profile[$queue]['prepare'] : 0;
+        $queue = ($queue !== '') ? $queue : $this->queue;
+        $start = 0.0;
+
+        if (!empty($this->options['profile'])) {
+            $this->profile[$queue]['prepare'] = $this->profile[$queue]['prepare'] ?? 0.0;
             $start = microtime(true);
         }
+
         $keypath = explode('.', $key);
 
-        // Fill keypath based templates array
         if (!isset($this->templates[$queue])) {
-            $this->templates[$queue] = new stdClass();
-            $this->templates[$queue]->templates = array();
-            $this->templates[$queue]->wrapper = (!empty($this->tplWrapper)) ? $this->tplWrapper : '[+wrapper+]';
+            $this->templates[$queue]            = new stdClass();
+            $this->templates[$queue]->templates = [];
+            $this->templates[$queue]->wrapper   = ($this->tplWrapper !== '') ? $this->tplWrapper : '[+wrapper+]';
         }
         $current = &$this->templates[$queue];
 
-        // Prepare default templates
         $currentkeypath = '';
         foreach ($keypath as $currentkey) {
             $currentkeypath .= $currentkey . '.';
             if (!isset($current->templates[$currentkey])) {
-                $current->templates[$currentkey] = new stdClass();
-                $current->templates[$currentkey]->templates = array();
-                $current->templates[$currentkey]->wrapper = (!empty($this->tplWrapper)) ? $this->tplWrapper : '[+wrapper+]';
-                $current->templates[$currentkey]->template = '[+' . trim($currentkeypath, '.') . '+]';
+                $current->templates[$currentkey]            = new stdClass();
+                $current->templates[$currentkey]->templates = [];
+                $current->templates[$currentkey]->wrapper   = ($this->tplWrapper !== '') ? $this->tplWrapper : '[+wrapper+]';
+                $current->templates[$currentkey]->template  = '[+' . trim($currentkeypath, '.') . '+]';
             }
             $current = &$current->templates[$currentkey];
         }
-        if (!empty($this->tpl)) {
-            // Set curent template
+
+        if ($this->tpl !== '') {
             $current->template = $this->tpl;
-            // Replace placeholders array (only full placeholder tags are replaced)
-            if (empty($placeholders)) {
+            if ($placeholders === []) {
                 $placeholders = $this->getPlaceholders($queue);
                 foreach ($placeholders as $k => $v) {
-                    $k = str_replace($key . '.', '', $k);
-                    $current->template = str_replace('[+' . $k . '+]', $v, $current->template);
+                    $k = str_replace($key . '.', '', (string) $k);
+                    $current->template = str_replace('[+' . $k . '+]', (string) ($v ?? ''), $current->template);
                 }
             } else {
                 foreach ($placeholders as $k => $v) {
-                    $current->template = str_replace('[+' . $k . '+]', $v, $current->template);
+                    $current->template = str_replace('[+' . $k . '+]', (string) ($v ?? ''), $current->template);
                 }
             }
-            // Replace remaining placeholders with key based placeholders
             $current->template = str_replace('[+', '[+' . ltrim($key . '.', '.'), $current->template);
         } else {
             $current->template = '';
         }
-        if (!$current->wrapper) {
-            $current->wrapper = (!empty($this->tplWrapper)) ? $this->tplWrapper : '[+wrapper+]';
+
+        if (empty($current->wrapper)) {
+            $current->wrapper = ($this->tplWrapper !== '') ? $this->tplWrapper : '[+wrapper+]';
         }
         unset($current);
-        if ($this->options['profile']) {
-            $end = microtime(true);
-            $this->profile[$queue]['prepare'] += $end - $start;
+
+        if (!empty($this->options['profile'])) {
+            $this->profile[$queue]['prepare'] += microtime(true) - $start;
         }
     }
-
     /**
-     * Recursive sort the templates object by key.
+     * Рекурсивная сортировка дерева шаблонов по ключу / Recursive sort of templates object by key.
      *
-     * @access public
-     * @param stdClass $object The templates object to sort.
+     * @param  stdClass $object Объект шаблонов / Templates object
+     * @return void
      */
-    private function templatesSortRecursive(stdClass &$object)
+    private function templatesSortRecursive(stdClass &$object): void
     {
         foreach ($object->templates as &$value) {
             if (is_object($value)) {
@@ -420,67 +330,69 @@ class newChunkie
     }
 
     /**
-     * Join the templates object by recursive wrapping templates.
+     * Рекурсивная сборка вложенных шаблонов / Join the templates object recursively.
      *
-     * @access public
-     * @param stdClass $object The object to flatten.
-     * @param string $prefix Top-level prefix.
-     * @param string $outputSeparator Separator between two joined elements.
-     * @return array Joined elements in array with top-level prefix key
+     * @param  stdClass             $object          Объект шаблонов / Object to flatten
+     * @param  string               $prefix          Префикс верхнего уровня / Top-level prefix
+     * @param  string               $outputSeparator Разделитель элементов / Separator between elements
+     * @return array<string, string>
      */
-    private function templatesJoinRecursive(stdClass $object, $prefix = '', $outputSeparator = "\r\n")
+    private function templatesJoinRecursive(stdClass $object, string $prefix = '', string $outputSeparator = "\r\n"): array
     {
+        $return = [];
+
         if (!empty($object->templates)) {
-            $flat = array();
+            $flat = [];
             foreach ($object->templates as $key => $value) {
                 $flat = array_merge($flat, $this->templatesJoinRecursive($value, $prefix . $key . '.', $outputSeparator));
             }
-            if ($prefix) {
-                $return = array(trim($prefix, '.') => str_replace('[+wrapper+]', str_replace('[+' . trim($prefix, '.') . '+]', implode($outputSeparator, $flat), $object->template), $object->wrapper));
+            if ($prefix !== '') {
+                $trimmed = trim($prefix, '.');
+                $inner   = str_replace('[+' . $trimmed . '+]', implode($outputSeparator, $flat), (string) $object->template);
+                $return  = [$trimmed => str_replace('[+wrapper+]', $inner, (string) $object->wrapper)];
                 foreach ($flat as $key => $value) {
                     $return = str_replace('[+' . $key . '+]', $value, $return);
                 }
+            } else {
+                $return = $flat;
             }
         } else {
-            $return = array(trim($prefix, '.') => str_replace('[+wrapper+]', $object->template, $object->wrapper));
+            $return = [trim($prefix, '.') => str_replace('[+wrapper+]', (string) $object->template, (string) $object->wrapper)];
         }
+
         return $return;
     }
 
     /**
-     * Get profiling value.
+     * Получить данные профилирования / Get profiling value.
      *
-     * @access public
-     * @param string $type The profiling type.
-     * @param string $queue The queue name.
-     * @return array The profiling value.
-     *
-     * following profiling types are valid:
-     * - prepare: Time for preparing the templates object.
-     * - render: Time for rendering the templates object.
+     * @param  string $type  Тип метрики / Profiling type
+     * @param  string $queue Очередь / Queue name
+     * @return float
      */
-    public function getProfile($type, $queue = '')
+    public function getProfile(string $type, string $queue = ''): float
     {
-        $queue = !empty($queue) ? $queue : $this->queue;
-        $output = $this->profile[$queue][$type];
-        $this->profile[$queue][$type] = 0;
+        $queue  = ($queue !== '') ? $queue : $this->queue;
+        $output = (float) ($this->profile[$queue][$type] ?? 0.0);
+        $this->profile[$queue][$type] = 0.0;
+
         return $output;
     }
 
     /**
-     * Set PHx variables recursive with keypath.
+     * Рекурсивно передать переменные в PHx / Set PHx variables recursively.
      *
-     * @access private
-     * @param mixed $value The current value to set in the PHx variable.
-     * @param string $key The key for the current value.
-     * @param string $path The keypath for the current value.
+     * @param  mixed  $value Значение / Value
+     * @param  string $key   Ключ / Key
+     * @param  string $path  Путь / Keypath
+     * @return void
      */
-    private function setPHxVariables($value = '', $key = '', $path = '')
+    private function setPHxVariables($value = '', string $key = '', string $path = ''): void
     {
-        $keypath = !empty($path) ? $path . "." . $key : $key;
+        $keypath = ($path !== '') ? $path . '.' . $key : $key;
         if (is_array($value)) {
             foreach ($value as $subkey => $subval) {
-                $this->setPHxVariables($subval, $subkey, $keypath);
+                $this->setPHxVariables($subval, (string) $subkey, $keypath);
             }
         } else {
             $this->phx->setPHxVariable($keypath, $value);
@@ -488,112 +400,106 @@ class newChunkie
     }
 
     /**
-     * Process the current queue with the queue placeholders.
+     * Выполнить рендер очереди через PHx / Process the current queue with placeholders.
      *
-     * @access public
-     * @param string $queue The queue name.
-     * @param string $outputSeparator Separator between two joined elements.
-     * @param boolean $clear Clear queue after process.
-     * @return string Processed template.
+     * @param  string $queue           Очередь / Queue name
+     * @param  string $outputSeparator Разделитель / Separator between joined elements
+     * @param  bool   $clear           Очистить очередь после рендера / Clear queue after process
+     * @return string
      */
-    public function process($queue = '', $outputSeparator = "\r\n", $clear = true)
+    public function process(string $queue = '', string $outputSeparator = "\r\n", bool $clear = true): string
     {
-        $queue = !empty($queue) ? $queue : $this->queue;
+        $queue = ($queue !== '') ? $queue : $this->queue;
 
-        if ($this->options['phxcheck']) {
-            if ($this->options['profile']) {
-                $this->profile[$queue]['render'] = isset($this->profile[$queue]['render']) ? $this->profile[$queue]['render'] : 0;
+        if (!empty($this->options['phxcheck'])) {
+            $start = 0.0;
+            if (!empty($this->options['profile'])) {
+                $this->profile[$queue]['render'] = $this->profile[$queue]['render'] ?? 0.0;
                 $start = microtime(true);
             }
+
             if (!empty($this->templates[$queue])) {
-                // Recursive join templates object
-                $templates = array();
+                $templates = [];
                 foreach ($this->templates[$queue]->templates as $key => $value) {
                     $templates = array_merge($templates, $this->templatesJoinRecursive($value, $key . '.', $outputSeparator));
                 }
                 $template = implode($outputSeparator, $templates);
 
-                // Process the whole template
-                $this->phx->placeholders = array();
-                $this->setPHxVariables($this->placeholders[$queue]);
+                $this->phx->placeholders = [];
+                $this->setPHxVariables($this->placeholders[$queue] ?? []);
                 $output = $this->phx->Parse($template);
 
-                // Unmask uncached elements (will be parsed outside of this)
-                if ($this->options['parseLazy']) {
-                    $output = str_replace(array('[[¡'), array('[[!'), $output);
+                if (!empty($this->options['parseLazy'])) {
+                    $output = str_replace(['[[¡'], ['[[!'], $output);
                 }
             } else {
                 $output = '';
             }
+
             if ($clear) {
                 $this->clearPlaceholders($queue);
                 $this->clearTemplates($queue);
             }
-            if ($this->options['profile']) {
-                $end = microtime(true);
-                $this->profile[$queue]['render'] += $end - $start;
+
+            if (!empty($this->options['profile'])) {
+                $this->profile[$queue]['render'] += microtime(true) - $start;
             }
         } else {
-            $output = '<div style="border: 1px solid red;font-weight: bold;margin: 10px;padding: 5px;">';
+            $output  = '<div style="border: 1px solid red;font-weight: bold;margin: 10px;padding: 5px;">';
             $output .= 'Error! This MODx installation is running an older version of the PHx plugin.<br /><br />';
-            $output .= 'Please update PHx to version 2.0.0 or higher.<br />OR - Disable the PHx plugin in the MODx Manager. (Elements -> Manage Elements -> Plugins)';
+            $output .= 'Please update PHx to version 2.0.0 or higher.<br />OR - Disable the PHx plugin in the MODx Manager.';
             $output .= '</div>';
         }
+
         return $output;
     }
 
     /**
-     * Get a template chunk. All chunks retrieved by this function are
-     * cached in $modx->chunkieCache for later reusage.
+     * Получить код шаблона (@FILE, @CODE, @CHUNK) / Get a template chunk.
      *
-     * @access public
-     * @param string $tpl The name of a MODX chunk (could be prefixed by
-     * @FILE, @CODE or @CHUNK). Chunknames starting with '@FILE' are
-     * loading a chunk from the filesystem (prefixed by $basepath).
-     * Chunknames starting with '@CODE' contain the template code itself.
-     * @return string The template chunk.
+     * @param  string $tpl Строка шаблона / Template reference
+     * @return string
      */
-    public function getTemplateChunk($tpl)
+    public function getTemplateChunk(string $tpl): string
     {
+        if (!isset($this->modx->chunkieCache) || !is_array($this->modx->chunkieCache)) {
+            $this->modx->chunkieCache = [];
+        }
+
         switch (true) {
-            case (substr($tpl, 0, 5) == '@FILE'):
+            case (strncmp($tpl, '@FILE', 5) === 0):
                 $filename = trim(substr($tpl, 5), ' :');
                 if (!isset($this->modx->chunkieCache['@FILE'])) {
-                    $this->modx->chunkieCache['@FILE'] = array();
+                    $this->modx->chunkieCache['@FILE'] = [];
                 }
-                if (!empty($filename) && !array_key_exists($filename, $this->modx->chunkieCache['@FILE'])) {
-                    if (file_exists($this->options['basepath'] . $filename)) {
-                        $template = file_get_contents($this->options['basepath'] . $filename);
-                    } else {
-                        $template = '';
-                    }
+                if ($filename !== '' && !array_key_exists($filename, $this->modx->chunkieCache['@FILE'])) {
+                    $fullPath = (string) $this->options['basepath'] . $filename;
+                    $template = is_file($fullPath) ? (string) file_get_contents($fullPath) : '';
                     $this->modx->chunkieCache['@FILE'][$filename] = $template;
                 } else {
-                    $template = !empty($filename) ? $this->modx->chunkieCache['@FILE'][$filename] : '';
+                    $template = ($filename !== '') ? (string) $this->modx->chunkieCache['@FILE'][$filename] : '';
                 }
                 break;
-            case (substr($tpl, 0, 5) == '@CODE'):
+
+            case (strncmp($tpl, '@CODE', 5) === 0):
                 $template = trim(substr($tpl, 5), ' :');
                 break;
+
             default:
-                if (substr($tpl, 0, 6) == '@CHUNK') {
-                    $chunkname = trim(substr($tpl, 6), ' :');
-                } else {
-                    $chunkname = $tpl;
-                }
+                $chunkname = (strncmp($tpl, '@CHUNK', 6) === 0) ? trim(substr($tpl, 6), ' :') : $tpl;
                 if (!isset($this->modx->chunkieCache['@CHUNK'])) {
-                    $this->modx->chunkieCache['@CHUNK'] = array();
+                    $this->modx->chunkieCache['@CHUNK'] = [];
                 }
-                if (!empty($chunkname) && !array_key_exists($chunkname, $this->modx->chunkieCache['@CHUNK'])) {
-                    $chunk = $this->modx->getChunk($chunkname);
-                    $template = ($chunk) ? $chunk : $chunkname;
+                if ($chunkname !== '' && !array_key_exists($chunkname, $this->modx->chunkieCache['@CHUNK'])) {
+                    $chunk    = $this->modx->getChunk($chunkname);
+                    $template = ($chunk !== false && $chunk !== null && $chunk !== '') ? (string) $chunk : $chunkname;
                     $this->modx->chunkieCache['@CHUNK'][$chunkname] = $template;
                 } else {
-                    $template = (!empty($chunkname)) ? $this->modx->chunkieCache['@CHUNK'][$chunkname] : '';
+                    $template = ($chunkname !== '') ? (string) $this->modx->chunkieCache['@CHUNK'][$chunkname] : '';
                 }
                 break;
         }
+
         return $template;
     }
-
 }

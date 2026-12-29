@@ -1,69 +1,84 @@
 <?php
 /**
- * multiTV
+ * multiTV — процессор создания всплывающей формы кнопки / Create popup processor.
  *
  * @category    processor
- * @version     2.0
- * @license     http://www.gnu.org/copyleft/gpl.html GNU Public License (GPL)
+ * @version     2.0.16
+ * @license     http://gnu.org GNU Public License (GPL)
  * @author      Jako (thomas.jakobi@partout.info)
- *
- * Create popup processor
  */
-$config = isset($_POST['config']) ? preg_replace('/[^a-zA-Z0-9_-]+/', '', $_POST['config']) : false;
-$group = isset($_POST['group']) ? preg_replace('/[^a-zA-Z0-9_-]+/', '', $_POST['group']) : false;
-$button = isset($_POST['button']) ? preg_replace('/[^a-zA-Z0-9_-]+/', '', $_POST['button']) : false;
 
-$form = isset($settings['buttons'][$group]['buttons'][$button]['form']) ? $settings['buttons'][$group]['buttons'][$button]['form'] : null;
+declare(strict_types=1);
 
-if ($form) {
-    $buttoncaption = $settings['buttons'][$group]['buttons'][$button]['caption'];
-    $icon = isset($settings['buttons'][$group]['buttons'][$button]['icon']) ? $settings['buttons'][$group]['buttons'][$button]['icon'] : '';
+$config = isset($_POST['config']) ? (string) preg_replace('/[^a-zA-Z0-9_-]+/', '', (string) $_POST['config']) : '';
+$group  = isset($_POST['group']) ? (string) preg_replace('/[^a-zA-Z0-9_-]+/', '', (string) $_POST['group']) : '';
+$button = isset($_POST['button']) ? (string) preg_replace('/[^a-zA-Z0-9_-]+/', '', (string) $_POST['button']) : '';
 
-    $tabs = array();
-    $tabPages = array();
+$btnDef = $settings['buttons'][$group]['buttons'][$button] ?? null;
+$form   = is_array($btnDef) && isset($btnDef['form']) && is_array($btnDef['form']) ? $btnDef['form'] : null;
+
+if ($form !== null) {
+    $buttoncaption = (string) ($btnDef['caption'] ?? $button);
+    $icon          = (string) ($btnDef['icon'] ?? '');
+    $radioTabs     = !empty($settings['configuration']['radioTabs']);
+    $fieldsDef     = (array) ($settings['fields'] ?? []);
+
+    $tabs     = [];
+    $tabPages = [];
     foreach ($form as $key => $tab) {
-        $tvElements = array();
-        foreach ($tab['content'] as $fieldname => $tv) {
-            $type = (isset($settings['fields'][$fieldname]['type'])) ? $settings['fields'][$fieldname]['type'] : 'text';
-            $elements = (isset($settings['fields'][$fieldname]['elements'])) ? $settings['fields'][$fieldname]['elements'] : '';
-            $default = (isset($settings['fields'][$fieldname]['default'])) ? $settings['fields'][$fieldname]['default'] : '';
-            $caption = (is_array($tv) && isset($tv['caption'])) ? $tv['caption'] : $settings['fields'][$fieldname]['caption'];
-            switch ($type) {
-                case 'thumb':
-                    $tvElements[] = '<div class="mtvThumb" id="' . $button . $settings['fields'][$fieldname]['thumbof'] . '_mtvpreview"></div>';
-                    break;
-                default:
-                    $tvElements[] = '<label for="' . $button . $fieldname . '_mtv">' . $caption . '</label>' .
-                        str_replace('[+tvid+]', $button, $multiTV->renderMultiTVFormElement($type, $fieldname, $elements, $fieldname, $default));
+        $tvElements = [];
+        $tabContent = (array) ($tab['content'] ?? []);
+
+        foreach ($tabContent as $fieldname => $tv) {
+            $fieldDef = is_array($fieldsDef[$fieldname] ?? null) ? $fieldsDef[$fieldname] : [];
+            $type     = (string) ($fieldDef['type'] ?? 'text');
+            $elements = (string) ($fieldDef['elements'] ?? '');
+            $default  = (string) ($fieldDef['default'] ?? '');
+            $caption  = (is_array($tv) && isset($tv['caption']))
+                ? (string) $tv['caption']
+                : (string) ($fieldDef['caption'] ?? $fieldname);
+
+            if ($type === 'thumb') {
+                $tvElements[] = '<div class="mtvThumb" id="' . $button . (string) ($fieldDef['thumbof'] ?? '') . '_mtvpreview"></div>';
+            } else {
+                $tvElements[] = '<label for="' . $button . $fieldname . '_mtv">' . $caption . '</label>' .
+                    str_replace('[+tvid+]', $button, $multiTV->renderMultiTVFormElement($type, (string) $fieldname, $elements, (string) $fieldname, $default));
             }
         }
 
-        $tabplaceholder = array(
-            'id' => ($settings['configuration']['radioTabs']) ? $button . 'tab_radio_' . $tab['value'] : $button . 'tab_' . $key,
-            'tvid' => $button,
-            'caption' => $tab['caption'],
-            'value' => $tab['value'],
+        $tabplaceholder = [
+            'id'      => $radioTabs ? $button . 'tab_radio_' . (string) ($tab['value'] ?? $key) : $button . 'tab_' . $key,
+            'tvid'    => $button,
+            'caption' => (string) ($tab['caption'] ?? ''),
+            'value'   => (string) ($tab['value'] ?? ''),
             'content' => implode("\r\n", $tvElements),
-            'radio' => ($settings['configuration']['radioTabs']) ? '1' : '0'
-        );
-        $formTabTemplate = (!$settings['configuration']['radioTabs']) ? 'editFormTab' : 'editFormTabRadio';
-        $tabs[] = $multiTV->renderTemplate($formTabTemplate, $tabplaceholder);
-        $tabPages[] = $multiTV->renderTemplate('editFormTabpage', $tabplaceholder);
+            'radio'   => $radioTabs ? '1' : '0',
+        ];
+        $formTabTemplate = !$radioTabs ? 'editFormTab' : 'editFormTabRadio';
+        $tabs[]          = $multiTV->renderTemplate($formTabTemplate, $tabplaceholder);
+        $tabPages[]      = $multiTV->renderTemplate('editFormTabpage', $tabplaceholder);
     }
 
-    $placeholder = array();
-    $placeholder['tabs'] = implode("\r\n", $tabs);
-    $placeholder['tvid'] = $button;
-    $placeholder['tabpages'] = implode("\r\n", $tabPages);
-    $editForm = '<div class="tveditform"><form  id="' . $button . 'form">' .
+    $placeholder = [
+        'tabs'     => implode("\r\n", $tabs),
+        'tvid'     => $button,
+        'tabpages' => implode("\r\n", $tabPages),
+    ];
+
+    $mgrTheme = (string) ($modx->config['manager_theme'] ?? 'default');
+    $editForm = '<div class="tveditform"><form id="' . $button . 'form">' .
         '<h2>' . $buttoncaption . '</h2>' .
-        str_replace(array('<img src="" border="0" alt="No date" />'), array('<img src="media/style/' . $modx->config['manager_theme'] . '/images/icons/cal_nodate.gif" border="0" alt="No date" />'), $multiTV->renderTemplate('editForm', $placeholder)) .
+        str_replace(
+            ['<img src="" border="0" alt="No date" />'],
+            ['<img src="media/style/' . $mgrTheme . '/images/icons/cal_nodate.gif" border="0" alt="No date" />'],
+            $multiTV->renderTemplate('editForm', $placeholder)
+        ) .
         '<ul class="actionButtons buttons">' .
         '<li><a class="' . $button . '" href="#"><img alt="' . $buttoncaption . '" src="../' . MTV_PATH . 'css/images/' . $icon . '"> ' . $buttoncaption . '</a></li>' .
         '<li><a class="cancel" href="#"><img alt="Abbrechen" src="../' . MTV_PATH . 'css/images/cancel.png"> Abbrechen</a></li>' .
         '</ul></form></div>';
 
     $answer['error'] = false;
-    $answer['msg'] = $editForm;
+    $answer['msg']   = $editForm;
     return;
 }

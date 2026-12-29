@@ -1,29 +1,41 @@
 <?php
-/*
- * description: check whether the multiTV is not empty
- * usage: [+phx:multitvisnotempty=`tvname|docid`:then=`xxx`:else=`yyy`+]
- * tvname = name of the multiTV
- * docid = id of the document with the multiTV. For use i.e. in ditto (defaults to current document)
- * mode = to get content from unpublished + published rscs, as option, mode = 1 (default) = published only, 0 = unpublished only, 2 = both
+/**
+ * PHx-модификатор проверки заполненности multiTV / PHx modifier: check whether multiTV is not empty.
+ *
+ * Использование / Usage:
+ * [+phx:multitvisnotempty=`tvname|docid|mode`:then=`xxx`:else=`yyy`+]
+ *
+ * @version 2.0.16
+ * @author  Jako (adapted for VoloLution CMS & PHP 8.5)
  */
 
-$options = explode('|', $options);
-$tvname = isset($tvname) ? $tvname : '';
-$docid = isset($docid) ? $docid : $modx->documentIdentifier;
-$mode = isset($mode) ? $mode : 1;
+declare(strict_types=1);
 
-//get published
-if (($mode == 1) || ($mode == 2)) {
-	$tvOutput = $modx->getTemplateVarOutput(array($tvname), $docid);
+$parts  = explode('|', (string) ($options ?? ''));
+$tvname = trim((string) ($parts[0] ?? ''));
+$docid  = isset($parts[1]) && $parts[1] !== '' ? (int) $parts[1] : (int) ($modx->documentIdentifier ?? 0);
+$mode   = isset($parts[2]) && $parts[2] !== '' ? (int) $parts[2] : 1;
+
+$tvRaw = false;
+
+if ($tvname !== '' && $docid > 0) {
+    // Получаем опубликованное значение / Get published value
+    if ($mode === 1 || $mode === 2) {
+        $tvRaw = $modx->getTemplateVarOutput([$tvname], $docid, '1');
+    }
+
+    // Получаем неопубликованное значение / Get unpublished value
+    if (($tvRaw === false && $mode === 2) || $mode === 0) {
+        $tvRaw = $modx->getTemplateVarOutput([$tvname], $docid, '0');
+    }
 }
 
-//get unpublished
-if ((($tvOutput == false) && ($mode == 2)) || ($mode == 0)) {
-	$tvOutput = $modx->getTemplateVarOutput(array($tvname), $docid, '0');
+$jsonString = is_array($tvRaw) ? (string) ($tvRaw[$tvname] ?? '') : '';
+$decoded    = ($jsonString !== '') ? json_decode($jsonString, true) : null;
+
+if (is_array($decoded) && isset($decoded['fieldValue'])) {
+    $decoded = $decoded['fieldValue'];
 }
 
-$tvOutput = json_decode($tvOutput, true);
-if ($tvOutput['fieldValue']) {
-	$tvOutput = $tvOutput['fieldValue'];
-}
-$condition[] = intval($tvOutput != '[]' && $tvOutput != '');
+$isNotEmpty  = is_array($decoded) && $decoded !== [];
+$condition[] = (int) $isNotEmpty;

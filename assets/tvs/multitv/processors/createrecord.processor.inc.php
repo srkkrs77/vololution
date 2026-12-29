@@ -1,24 +1,31 @@
 <?php
 /**
- * multiTV
+ * multiTV — процессор создания новой записи / Create record processor.
  *
  * @category    processor
- * @version     2.0
- * @license     http://www.gnu.org/copyleft/gpl.html GNU Public License (GPL)
+ * @version     2.0.16
+ * @license     http://gnu.org GNU Public License (GPL)
  * @author      Jako (thomas.jakobi@partout.info)
- *
- * Create record processor
  */
-foreach ($settings['fields'] as $fieldname => $field) {
-    if ($field['default'] != '') {
-        $row[$fieldname] = str_replace(array('{time}'), array(time()), $field['default']);
-    }
-    if (isset($field['type'])) {
-        switch ($field['type']) {
-            case 'unixtime':
-                $row[$fieldname] = ($row[$fieldname] != '0' && $row[$fieldname] != '') ? $modx->toDateFormat($row[$fieldname]) : '';
-                break;
-        }
+
+declare(strict_types=1);
+
+$row    = [];
+$fields = (array) ($settings['fields'] ?? []);
+
+foreach ($fields as $fieldname => $field) {
+    $fieldDef = is_array($field) ? $field : [];
+    $default  = (string) ($fieldDef['default'] ?? '');
+
+    $row[$fieldname] = ($default !== '')
+        ? str_replace(['{time}'], [(string) time()], $default)
+        : '';
+
+    if (($fieldDef['type'] ?? '') === 'unixtime') {
+        $row[$fieldname] = ($row[$fieldname] !== '0' && $row[$fieldname] !== '')
+            ? $modx->toDateFormat((int) $row[$fieldname])
+            : '';
     }
 }
+
 $answer = $row;
