@@ -90,7 +90,7 @@
         {
             "name": "MultiTV",
             "alias": "multitv",
-            "version": "2.0.17",
+            "version": "2.0.16",
             "category": "tvs",
             "description": {
                 "ru": "Повторяющиеся поля в TV-параметрах: галереи, характеристики товаров, опции, слайдеры.",
