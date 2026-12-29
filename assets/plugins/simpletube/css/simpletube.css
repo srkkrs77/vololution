@@ -1,0 +1,43 @@
+#addVideo {
+    padding:0 0 10px;
+}
+#addVideo input {
+    width:350px;
+    margin-right: 5px;
+    vertical-align: top;
+    height: 26px;
+    border: 1px solid #ccc;
+}
+#SimpleTube td[field="st_title"] > div {
+    white-space:normal !important;
+}
+#SimpleTube .td[field="st_thumbUrl"] > div {
+    padding:0;
+}
+#SimpleTube td[field="st_isactive"] input[type="checkbox"] {
+    display: block;
+    margin-left: auto;
+    margin-right: auto;
+}
+#SimpleTube .row-append td{
+    border:0;
+    background:#FBEC88;
+}
+#SimpleTube a.action {
+    opacity:.8;
+}
+#SimpleTube a.action:hover {
+    opacity:1;
+}
+#SimpleTube a.save {
+    color:green;
+}
+#SimpleTube a.cancel {
+    color: red;
+}
+#SimpleTube a.delete {
+    color:red;
+}
+#SimpleTube .btn-extra:before {
+    color:red;
+}
