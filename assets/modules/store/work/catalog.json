@@ -1,6 +1,6 @@
 {
     "version": "1.0",
-    "updated": "2026-12-25",
+    "updated": "2026-12-29",
     "base_url": "https://github.com/srkkrs77/vololution/raw/main/packages/",
     "packages": [
         {
@@ -243,6 +243,20 @@
             "author": "VoloLution",
             "file": "voloBackup.zip",
             "patched": true
+        },
+        {
+            "name": "Cookie Consent",
+            "alias": "cookieconsent",
+            "version": "1.0.0",
+            "category": "modules",
+            "description": {
+                "ru": "Настройка cookie-баннера, категорий согласия и скриптов по согласию (GDPR / TTDSG).",
+                "en": "Cookie banner, consent categories and consent-based scripts manager (GDPR / TTDSG)."
+            },
+            "author": "VoloLution",
+            "homepage": "https://github.com/srkkrs77/vololution",
+            "file": "cookieConsent.zip",
+            "patched": false
         }
     ]
 }

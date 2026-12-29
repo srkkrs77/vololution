@@ -521,12 +521,12 @@ if (!function_exists('voloStoreSyncInstalled')) {
     /**
      * Синхронизировать реестр с фактически установленными элементами / Sync the registry with the elements really present.
      *
-     * Однократная операция: для каждого пакета каталога, отсутствующего в реестре,
-     * проверяется наличие элемента в БД. Найденные записи добавляются с
-     * source = detected, версия берётся из описания либо из каталога.
-     * A one-off operation: every catalog package missing from the registry is
-     * checked against the DB. Found entries are added with source = detected;
-     * the version comes from the description or from the catalog.
+     * Двусторонняя синхронизация:
+     *  1) если пакет из каталога отсутствует в реестре, но найден в БД — добавляется с source = detected;
+     *  2) если пакет есть в реестре, но его элемент удалён из БД — запись удаляется из реестра.
+     * Bidirectional synchronisation:
+     *  1) when a catalog package is absent from the registry but exists in the DB — it is added with source = detected;
+     *  2) when a package is in the registry but its element was removed from the DB — the entry is purged from the registry.
      *
      * @param  object                           $modx     Контекст MODX / The MODX context
      * @param  object                           $registry Vololution\Store\InstalledRegistry
@@ -536,16 +536,27 @@ if (!function_exists('voloStoreSyncInstalled')) {
      */
     function voloStoreSyncInstalled(object $modx, object $registry, array $packages, array $detect): array
     {
-        $stats = ['detected' => 0, 'checked' => 0, 'items' => [], 'saved' => false];
+        $stats = ['detected' => 0, 'removed' => 0, 'checked' => 0, 'items' => [], 'saved' => false];
 
         // Проверка включена? / Is the detection enabled?
         if (empty($detect['enabled'])) {
             return $stats;
         }
 
-        // Таблицы для проверки / The tables to check
-        $tables = (array) ($detect['tables'] ?? ['site_snippets', 'site_plugins', 'site_modules']);
-        $tables = array_values(array_filter(array_map('strval', $tables)));
+        // Таблицы элементов Evolution CMS для проверки / Evolution CMS element tables to check
+        $defaultTables = [
+            'site_snippets',
+            'site_plugins',
+            'site_modules',
+            'site_htmlsnippets',
+            'site_templates',
+            'site_tmplvars',
+        ];
+        $tables = (array) ($detect['tables'] ?? $defaultTables);
+        $tables = array_values(array_unique(array_merge(
+            array_filter(array_map('strval', $tables)),
+            $defaultTables
+        )));
 
         // Источник, который пишется в реестр / The source stored in the registry
         $source = (string) ($detect['source'] ?? 'detected');
@@ -561,11 +572,6 @@ if (!function_exists('voloStoreSyncInstalled')) {
                 continue;
             }
 
-            // Уже в реестре — пропускаем / Already in the registry — skip
-            if ($registry->has($id)) {
-                continue;
-            }
-
             $stats['checked']++;
 
             // Возможные имена элемента / The possible element names
@@ -577,6 +583,18 @@ if (!function_exists('voloStoreSyncInstalled')) {
             ];
 
             $found = voloStoreFindElement($modx, $names, $tables);
+
+            // Пакет уже числится в реестре / The package is already listed in the registry
+            if ($registry->has($id)) {
+                // Если элемента в БД больше нет — убираем устаревшую запись из реестра
+                // When the element no longer exists in the DB — remove the stale registry entry
+                if ($found === null && $registry->remove($id)) {
+                    $stats['removed']++;
+                }
+                continue;
+            }
+
+            // Пакет не в реестре и не найден в БД / Not in the registry and not found in the DB
             if ($found === null) {
                 continue;
             }
@@ -609,8 +627,8 @@ if (!function_exists('voloStoreSyncInstalled')) {
             ];
         }
 
-        // Сохраняем один раз, только если что-то нашли / Save once, only when something was found
-        if ($stats['detected'] > 0) {
+        // Сохраняем один раз, только если реестр изменился / Save once, only when the registry changed
+        if ($stats['detected'] > 0 || $stats['removed'] > 0) {
             $stats['saved'] = $registry->save();
         }
 
@@ -908,6 +926,33 @@ if ((string) ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
                 ]);
                 break;
 
+            // -----------------------------------------------------------------
+            // Сброс записи из реестра установленных / Forget installed entry
+            // -----------------------------------------------------------------
+            case 'forget':
+                $storePackageId = trim((string) ($_POST['package_id'] ?? ''));
+                if ($storePackageId === '') {
+                    throw new \Vololution\Store\StoreException((string) ($storeLang['error_package_id'] ?? 'Package not found'));
+                }
+
+                if ($storeRegistry->remove($storePackageId) && !$storeRegistry->save()) {
+                    $storeRegistryReason = trim((string) $storeRegistry->getLastError());
+                    $storeRegistryMessage = (string) ($storeLang['warning_registry'] ?? 'Registry save failed');
+                    if ($storeRegistryReason !== '') {
+                        $storeRegistryMessage .= ': ' . $storeRegistryReason;
+                    }
+                    voloStoreFlashAdd('warning', $storeRegistryMessage);
+                } else {
+                    voloStoreFlashAdd(
+                        'info',
+                        (string) ($storeLang['flash_forgotten'] ?? 'Статус установки сброшен / Installation status cleared')
+                            . ': ' . $storePackageId
+                    );
+                }
+
+                $storeRedirectParams['done'] = 'forget';
+                break;
+				
             // -----------------------------------------------------------------
             // Неизвестное действие / Unknown action
             // -----------------------------------------------------------------

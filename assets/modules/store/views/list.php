@@ -412,22 +412,34 @@ $assetsBase = defined('MODX_SITE_URL')
 
                         <td class="store-cell-date"><?= $e($rowDate !== '' ? $rowDate : $t('label_none', '—')) ?></td>
 
-                        <td class="store-cell-actions">
-                            <?php // Установка и переустановка — только POST с CSRF ?>
-                            <?php // Install and reinstall are POST + CSRF only ?>
-                            <?php // onsubmit="return confirm(...)" УДАЛЁН: во фрейме main админки ?>
-                            <?php // браузер тихо блокирует window.confirm(), и форма не отправлялась. ?>
-                            <?php // The onsubmit="return confirm(...)" is REMOVED: inside the manager ?>
-                            <?php // "main" frame the browser silently blocks window.confirm(), so the ?>
-                            <?php // form was never submitted. The button now POSTs right away. ?>
-                            <form method="post"
-                                  action="<?= $url($storeModuleUrl) ?>"
-                                  class="store-action-form">
-                                <?= $csrfField() ?>
-                                <input type="hidden" name="action" value="<?= $attr($actionValue) ?>" />
-                                <input type="hidden" name="package_id" value="<?= $attr($rowId) ?>" />
-                                <button type="submit" class="<?= $e($actionClass) ?>"><?= $e($actionLabel) ?></button>
-                            </form>
+                                                <td class="store-cell-actions">
+                            <div class="store-actions-group">
+                                <form method="post"
+                                      action="<?= $url($storeModuleUrl) ?>"
+                                      class="store-action-form">
+                                    <?= $csrfField() ?>
+                                    <input type="hidden" name="action" value="<?= $attr($actionValue) ?>" />
+                                    <input type="hidden" name="package_id" value="<?= $attr($rowId) ?>" />
+                                    <button type="submit" class="<?= $e($actionClass) ?>"><?= $e($actionLabel) ?></button>
+                                </form>
+
+                                <?php // Сброс записи из реестра, если пакет отмечен как установленный ?>
+                                <?php // Clear the registry entry when the package is marked as installed ?>
+                                <?php if ($rowStatus !== 'new'): ?>
+                                    <form method="post"
+                                          action="<?= $url($storeModuleUrl) ?>"
+                                          class="store-action-form">
+                                        <?= $csrfField() ?>
+                                        <input type="hidden" name="action" value="forget" />
+                                        <input type="hidden" name="package_id" value="<?= $attr($rowId) ?>" />
+                                        <button type="submit"
+                                                class="btn"
+                                                title="<?= $attr($t('btn_forget_title', 'Убрать отметку об установке из реестра Store / Remove installed mark from Store registry')) ?>">
+                                            <?= $e($t('btn_forget', 'Сбросить / Forget')) ?>
+                                        </button>
+                                    </form>
+                                <?php endif; ?>
+                            </div>
                         </td>
                     </tr>
                 <?php endforeach; ?>
@@ -664,7 +676,15 @@ $assetsBase = defined('MODX_SITE_URL')
     .store-action-form {
         margin: 0;
     }
-
+	
+    /* Группа кнопок действий в строке / Action buttons group in a row */
+    .store-actions-group {
+        display: flex;
+        gap: 6px;
+        flex-wrap: wrap;
+        align-items: center;
+    }
+	
     /* Подробности пакета / The package details block */
     .store-details {
         margin-top: 6px;

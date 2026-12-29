@@ -1,0 +1,133 @@
+{
+    "version": "1.0.0",
+    "general": {
+        "enabled": true,
+        "position": "bottom-right",
+        "consent_days": 180,
+        "delay_ms": 800,
+        "reopen": {
+            "mode": "auto",
+            "selector": "#cookie-reopen, .footer-cookie-link",
+            "auto_insert": true
+        }
+    },
+    "appearance": {
+        "preset": "light",
+        "colors": {
+            "window_background": "#ffffff",
+            "heading_text": "#1e293b",
+            "body_text": "#475569",
+            "primary_background": "#facc15",
+            "primary_text": "#1e293b",
+            "category_background": "#f8fafc"
+        },
+        "radius_px": 12
+    },
+    "languages": {
+        "default": "de",
+        "auto_detect": true,
+        "items": {
+            "de": {
+                "enabled": false,
+                "label": "Deutsch",
+                "texts": {
+                    "title": "Cookie-Zustimmung verwalten",
+                    "description": "Wir verwenden Cookies, um Inhalte und Anzeigen zu personalisieren, Funktionen für soziale Medien anzubieten und den Zugriff auf unsere Website zu analysieren. Informationen über Ihre Nutzung unserer Website geben wir auch an unsere Partner für soziale Medien, Werbung und Analysen weiter.",
+                    "accept_all": "Alle akzeptieren",
+                    "reject_all": "Alle ablehnen",
+                    "preferences_btn": "Einstellungen",
+                    "show_less_btn": "Weniger anzeigen",
+                    "save_btn": "Einstellungen speichern",
+                    "close_aria": "Dialog schließen",
+                    "reopen_text": "Cookie-Einstellungen",
+                    "always_active": "Immer aktiv",
+                    "cat_functional_title": "Funktional",
+                    "cat_functional_desc": "Diese Cookies sind für das Funktionieren der Website erforderlich und können nicht deaktiviert werden.",
+                    "cat_preferences_title": "Präferenzen",
+                    "cat_preferences_desc": "Diese Cookies speichern Ihre Einstellungen wie Sprache und Anzeigeoptionen.",
+                    "cat_statistics_title": "Statistiken",
+                    "cat_statistics_desc": "Diese Cookies helfen uns, die Nutzung der Website anonymisiert auszuwerten.",
+                    "cat_marketing_title": "Marketing",
+                    "cat_marketing_desc": "Diese Cookies werden verwendet, um Werbung für Sie relevanter und interessanter zu gestalten.",
+                    "link_cookie_policy": "Cookie-Richtlinie",
+                    "link_privacy": "Datenschutzerklärung",
+                    "link_imprint": "Impressum"
+                },
+                "links": {
+                    "cookie_policy": 0,
+                    "privacy": 0,
+                    "imprint": 0
+                }
+            },
+            "en": {
+                "enabled": false,
+                "label": "English",
+                "texts": {
+                    "title": "Manage Cookie Consent",
+                    "description": "We use cookies to personalise content and ads, to provide social media features and to analyse our traffic. Information about your use of our website is also shared with our social media, advertising and analytics partners.",
+                    "accept_all": "Accept all",
+                    "reject_all": "Reject all",
+                    "preferences_btn": "Preferences",
+                    "show_less_btn": "Show less",
+                    "save_btn": "Save settings",
+                    "close_aria": "Close dialog",
+                    "reopen_text": "Cookie settings",
+                    "always_active": "Always active",
+                    "cat_functional_title": "Functional",
+                    "cat_functional_desc": "These cookies are required for the website to function and cannot be disabled.",
+                    "cat_preferences_title": "Preferences",
+                    "cat_preferences_desc": "These cookies store your settings such as language and display options.",
+                    "cat_statistics_title": "Statistics",
+                    "cat_statistics_desc": "These cookies help us analyse the use of the website in anonymised form.",
+                    "cat_marketing_title": "Marketing",
+                    "cat_marketing_desc": "These cookies are used to show you more relevant and interesting advertising.",
+                    "link_cookie_policy": "Cookie Policy",
+                    "link_privacy": "Privacy Policy",
+                    "link_imprint": "Imprint"
+                },
+                "links": {
+                    "cookie_policy": 0,
+                    "privacy": 0,
+                    "imprint": 0
+                }
+            },
+            "ru": {
+                "enabled": true,
+                "label": "Русский",
+                "texts": {
+                    "title": "Управление согласием на использование cookie",
+                    "description": "Мы используем файлы cookie, чтобы персонализировать контент и рекламу, предоставлять функции социальных сетей и анализировать трафик. Сведения об использовании вами нашего сайта мы также передаём партнёрам в области социальных сетей, рекламы и аналитики.",
+                    "accept_all": "Принять все",
+                    "reject_all": "Отклонить все",
+                    "preferences_btn": "Настроить",
+                    "show_less_btn": "Свернуть",
+                    "save_btn": "Сохранить настройки",
+                    "close_aria": "Закрыть окно",
+                    "reopen_text": "Настройки cookie",
+                    "always_active": "Всегда активно",
+                    "cat_functional_title": "Функциональные",
+                    "cat_functional_desc": "Эти файлы cookie необходимы для работы сайта, их нельзя отключить.",
+                    "cat_preferences_title": "Предпочтения",
+                    "cat_preferences_desc": "Эти файлы cookie сохраняют ваши настройки: язык, параметры отображения и другие предпочтения.",
+                    "cat_statistics_title": "Статистика",
+                    "cat_statistics_desc": "Эти файлы cookie помогают нам в обезличенном виде анализировать использование сайта.",
+                    "cat_marketing_title": "Маркетинг",
+                    "cat_marketing_desc": "Эти файлы cookie используются для показа более релевантной и интересной вам рекламы.",
+                    "link_cookie_policy": "Политика использования cookie",
+                    "link_privacy": "Политика конфиденциальности",
+                    "link_imprint": "Выходные данные (Impressum)"
+                },
+                "links": {
+                    "cookie_policy": 0,
+                    "privacy": 0,
+                    "imprint": 0
+                }
+            }
+        }
+    },
+    "scripts": {
+        "preferences": "",
+        "statistics": "",
+        "marketing": ""
+    }
+}
