@@ -1,6 +1,6 @@
 # VOLOLUTION CMS — ЕДИНАЯ БАЗА ЗНАНИЙ (DOCS BUNDLE)
 
-**Сгенерировано автоматически / Auto-generated:** 2027-01-02 23:35:46
+**Сгенерировано автоматически / Auto-generated:** 2027-01-02 23:39:06
 **Файлов объединено / Files merged:** 26
 
 ## Оглавление / Table of Contents
