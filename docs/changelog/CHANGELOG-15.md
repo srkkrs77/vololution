@@ -12,16 +12,6 @@
 
 **Исправлено 14.11.2026:** Устранена логическая ошибка. Ранее константа `NO_SESSION` определялась в начале файла для всех запросов вне `/manager/`, что блокировало запуск сессии даже для авторизованных администраторов на фронтенде. Теперь проверка объединена в один блок `if...else` в конце файла: сессия запускается только для менеджера или при наличии Evo-cookie, иначе ставится `NO_SESSION`.
 
-### 21.2. Сниппет `cookieConsent` (v2.0.1)
-
-**Создан:** архитектура из 4 частей для удобной кастомизации.
-* **Сниппет:** `assets/snippets/cookieConsent/snippet.cookieConsent.php` (логика и определение языка).
-* **Чанк `cookieConsent.tpl`:** HTML-разметка.
-* **Чанк `cookieConsent.css`:** Стили (с комментариями и классами позиционирования).
-* **Чанк `cookieConsent.js`:** Логика сохранения в `localStorage`.
-* **Дескрипторы для установщика:** `install/assets/snippets/cookieConsent.tpl` и 3 файла в `install/assets/chunks/` (`cookieConsent.tpl`, `cookieConsent.css.tpl`, `cookieConsent.js.tpl`).
-* **Документация:** `docs/libs/cookieConsent.md`.
-
 ---
 
 ## РАЗДЕЛ 22. ФИКСЫ УСТАНОВЩИКА ДЛЯ PHP 8.4
